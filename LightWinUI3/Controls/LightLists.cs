@@ -192,6 +192,7 @@ namespace LightWinUI3
         private int forcedHotIndex = -1;
         private bool checkBoxes = false;
         private readonly HashSet<int> checkedIndices = new HashSet<int>();
+        private readonly ListColors colors = new ListColors();
 
 
         [Category("Appearance")]
@@ -212,6 +213,15 @@ namespace LightWinUI3
         [Description("Whether clicking an item toggles its check box.")]
         [DefaultValue(true)]
         public bool CheckOnClick { get; set; } = true;
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ListColors Colors
+        {
+            get { return this.colors; }
+        }
 
 
         [Browsable(false)]
@@ -261,6 +271,14 @@ namespace LightWinUI3
             this.ApplyColors();
 
             Theme.Changed += Theme_Changed;
+            this.colors.Changed += Colors_Changed;
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            this.Invalidate();
         }
 
 
@@ -289,8 +307,16 @@ namespace LightWinUI3
 
         private void ApplyColors()
         {
-            this.BackColor = Rendering.GetSurfaceColor(this.Parent);
+            Color surface = Rendering.GetSurfaceColor(this.Parent);
+            this.BackColor = Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), surface), surface);
             this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.BackColor);
+        }
+
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            base.OnEnabledChanged(e);
+            this.ApplyColors();
         }
 
 
@@ -430,11 +456,11 @@ namespace LightWinUI3
             bool isPressed = e.Index == this.pressedIndex && isHot;
 
             RectangleF item = new RectangleF(e.Bounds.X + 4f * scale, e.Bounds.Y + 2f * scale, e.Bounds.Width - 8f * scale, e.Bounds.Height - 4f * scale);
-            Color fill = Glyphs.GetItemFill(isSelected, isHot, isPressed, isEnabled);
+            Color fill = Glyphs.GetItemFill(isSelected, isHot, isPressed, isEnabled, this.colors.ItemFill);
             Rendering.FillRoundedRectangle(graphics, fill, item, Rendering.ControlCornerRadius * scale);
 
             if (isSelected)
-                Glyphs.DrawSelectionIndicator(graphics, item, isEnabled, scale);
+                Glyphs.DrawSelectionIndicator(graphics, item, isEnabled, scale, this.colors.Indicator);
 
             Color background = Rendering.Compose(fill, surface);
             float x = item.X + 12f * scale;
@@ -449,7 +475,7 @@ namespace LightWinUI3
             }
 
             Rectangle textRect = new Rectangle((int)x, e.Bounds.Y, (int)(item.Right - x - 8f * scale), e.Bounds.Height);
-            Color text = isEnabled ? palette.TextPrimary : palette.TextDisabled;
+            Color text = Glyphs.GetItemText(isEnabled ? palette.TextPrimary : palette.TextDisabled, isSelected, isHot, isPressed, isEnabled, this.colors.ItemText);
             Rendering.DrawText(graphics, this.GetItemText(this.Items[e.Index]), this.Font, textRect, text, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
             if ((e.State & DrawItemState.Focus) != 0 && (e.State & DrawItemState.NoFocusRect) == 0 && this.Focused && this.ShowFocusCues)
@@ -474,6 +500,7 @@ namespace LightWinUI3
     {
         private readonly LightItemCollection items;
         private readonly LightListPopup popup = new LightListPopup();
+        private readonly ComboBoxColors colors = new ComboBoxColors();
         private TextBox textBox = null;
         private int selectedIndex = -1;
         private bool isEditable = false;
@@ -522,6 +549,15 @@ namespace LightWinUI3
         [Description("How many items the list shows before it scrolls.")]
         [DefaultValue(10)]
         public int MaxDropDownItems { get; set; } = 10;
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ComboBoxColors Colors
+        {
+            get { return this.colors; }
+        }
 
 
         [Browsable(false)]
@@ -625,6 +661,23 @@ namespace LightWinUI3
             this.items = new LightItemCollection(Items_Changed);
             this.popup.ItemChosen += Popup_ItemChosen;
             this.popup.PopupClosed += Popup_PopupClosed;
+            this.popup.Colors = this.colors.DropDown;
+            this.colors.Changed += ComboBoxColors_Changed;
+        }
+
+
+        private void ComboBoxColors_Changed(object sender, EventArgs e)
+        {
+            this.UpdateTextBoxColors();
+            this.Invalidate();
+        }
+
+
+        /* An open list counts as focused, the box shows the same colors as a focused text box. */
+        private ColorState GetBoxColorState()
+        {
+            bool isFocused = this.textBox != null ? this.IsTextFocused : this.popup.IsOpen;
+            return ColorStates.ForInput(this.Enabled, isFocused, this.CurrentState == VisualState.PointerOver);
         }
 
 
@@ -863,7 +916,7 @@ namespace LightWinUI3
             Palette palette = this.Palette;
             Color background = Rendering.Compose(this.GetEditableFill(), this.SurfaceColor);
             this.textBox.BackColor = background;
-            this.textBox.ForeColor = Rendering.Compose(this.Enabled ? palette.TextPrimary : palette.TextDisabled, background);
+            this.textBox.ForeColor = Rendering.Compose(this.colors.Text.Resolve(this.GetBoxColorState(), this.Enabled ? palette.TextPrimary : palette.TextDisabled), background);
         }
 
 
@@ -1074,6 +1127,7 @@ namespace LightWinUI3
                 preview.ItemFont = this.Font;
                 preview.SelectedIndex = this.selectedIndex;
                 preview.HotIndex = hotIndex;
+                preview.Colors = this.colors.DropDown;
                 return preview.RenderPreview(this);
             }
         }
@@ -1086,14 +1140,16 @@ namespace LightWinUI3
         private Color GetEditableFill()
         {
             Palette palette = this.Palette;
+            Color fill;
 
             if (this.Enabled == false)
-                return palette.ControlFillDisabled;
+                fill = palette.ControlFillDisabled;
+            else if (this.IsTextFocused)
+                fill = palette.ControlFillInputActive;
+            else
+                fill = this.CurrentState == VisualState.PointerOver ? palette.ControlFillSecondary : palette.ControlFillDefault;
 
-            if (this.IsTextFocused)
-                return palette.ControlFillInputActive;
-
-            return this.CurrentState == VisualState.PointerOver ? palette.ControlFillSecondary : palette.ControlFillDefault;
+            return this.colors.Fill.Resolve(this.GetBoxColorState(), fill);
         }
 
 
@@ -1106,18 +1162,21 @@ namespace LightWinUI3
             }
 
             bool isOpen = this.popup.IsOpen;
-            PaintDropDownFrame(this, e.Graphics, this.CurrentState, isOpen, this.IsFocusVisible);
+            ColorState colorState = this.GetBoxColorState();
+            PaintDropDownFrame(this, e.Graphics, this.CurrentState, isOpen, this.IsFocusVisible, this.colors.Fill, this.colors.Border, this.colors.Glyph, colorState);
 
             Palette palette = this.Palette;
             bool hasSelection = this.selectedIndex >= 0;
             string text = hasSelection ? Convert.ToString(this.items[this.selectedIndex]) : this.PlaceholderText;
             Color color = this.Enabled == false ? palette.TextDisabled : hasSelection ? palette.TextPrimary : palette.TextSecondary;
+            color = this.colors.Text.Resolve(colorState, color);
 
             Color fill;
             Color borderTop;
             Color borderBottom;
             Color textColor;
             LightButton.GetColors(palette, ButtonStyle.Standard, isOpen ? VisualState.Pressed : this.CurrentState, this.Enabled, out fill, out borderTop, out borderBottom, out textColor);
+            fill = this.colors.Fill.Resolve(colorState, fill);
 
             Rectangle textRect = new Rectangle(this.DipInt(11), 0, this.Width - this.DipInt(48), this.Height);
             Rendering.DrawText(e.Graphics, text, this.Font, textRect, color, Rendering.Compose(fill, this.SurfaceColor), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
@@ -1133,14 +1192,16 @@ namespace LightWinUI3
             RectangleF bounds = new RectangleF(0f, 0f, this.Width, this.Height);
             float radius = this.Dip(Rendering.ControlCornerRadius);
             Color fill = this.GetEditableFill();
+            ColorState colorState = this.GetBoxColorState();
+            Color border = this.colors.Border.GetColor(colorState);
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
-            Rendering.DrawRoundedRectangle(graphics, palette.ControlStrokeDefault, bounds, radius, Math.Max(1f, this.ScaleFactor));
+            Rendering.DrawRoundedRectangle(graphics, border.IsEmpty ? palette.ControlStrokeDefault : border, bounds, radius, Math.Max(1f, this.ScaleFactor));
 
             if (this.IsTextFocused && this.Enabled)
-                Rendering.DrawBottomEdge(graphics, palette.AccentDefault, bounds, radius, this.Dip(2f));
+                Rendering.DrawBottomEdge(graphics, border.IsEmpty ? palette.AccentDefault : border, bounds, radius, this.Dip(2f));
             else if (this.Enabled)
-                Rendering.DrawBottomEdge(graphics, palette.ControlStrongStrokeDefault, bounds, radius, Math.Max(1f, this.ScaleFactor));
+                Rendering.DrawBottomEdge(graphics, border.IsEmpty ? palette.ControlStrongStrokeDefault : border, bounds, radius, Math.Max(1f, this.ScaleFactor));
 
             Rectangle chevron = this.ChevronBounds;
             bool isPressed = this.popup.IsOpen;
@@ -1149,13 +1210,13 @@ namespace LightWinUI3
             Rendering.FillRoundedRectangle(graphics, chevronFill, chevron, radius);
 
             Color background = Rendering.Compose(chevronFill, Rendering.Compose(fill, this.SurfaceColor));
-            Color glyph = Rendering.Compose(this.Enabled ? palette.TextSecondary : palette.TextDisabled, background);
+            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(colorState, this.Enabled ? palette.TextSecondary : palette.TextDisabled), background);
             Rendering.DrawChevron(graphics, new PointF(chevron.X + chevron.Width / 2f, chevron.Y + chevron.Height / 2f + (isPressed ? this.Dip(1f) : 0f)), this.Dip(10f), ChevronDirection.Down, glyph, this.Dip(1.2f));
         }
 
 
         /* The button-like frame with a chevron shared by combo boxes and pickers. */
-        internal static void PaintDropDownFrame(LightControl control, Graphics graphics, VisualState state, bool isOpen, bool isFocusVisible)
+        internal static void PaintDropDownFrame(LightControl control, Graphics graphics, VisualState state, bool isOpen, bool isFocusVisible, StateColors fillColors, StateColors borderColors, StateColors glyphColors, ColorState colorState)
         {
             Rendering.Prepare(graphics);
 
@@ -1169,12 +1230,14 @@ namespace LightWinUI3
             Color borderBottom;
             Color text;
             LightButton.GetColors(palette, ButtonStyle.Standard, isOpen ? VisualState.Pressed : state, control.Enabled, out fill, out borderTop, out borderBottom, out text);
+            LightButton.ApplyColors(fillColors, borderColors, glyphColors, colorState, ref fill, ref borderTop, ref borderBottom, ref text);
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
             Rendering.DrawElevationBorder(graphics, bounds, radius, borderTop, borderBottom, scale);
 
+            /* The glyph colors arrive in place of the text colors, the frame draws no text. */
             Color background = Rendering.Compose(fill, Rendering.GetSurfaceColor(control.Parent));
-            Color glyph = Rendering.Compose(control.Enabled ? palette.TextSecondary : palette.TextDisabled, background);
+            Color glyph = Rendering.Compose(glyphColors.Resolve(colorState, control.Enabled ? palette.TextSecondary : palette.TextDisabled), background);
             PointF center = new PointF(control.Width - 20f * scale, control.Height / 2f + (isOpen ? 1f * scale : 0f));
             Rendering.DrawChevron(graphics, center, 10f * scale, ChevronDirection.Down, glyph, 1.2f * scale);
 
@@ -1195,6 +1258,18 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(ComboBox))]
     public class LightSystemComboBox : ComboBox
     {
+        private readonly ListColors colors = new ListColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ListColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightSystemComboBox()
         {
             this.DrawMode = DrawMode.OwnerDrawFixed;
@@ -1202,6 +1277,14 @@ namespace LightWinUI3
             this.ItemHeight = 24;
             this.ApplyColors();
             Theme.Changed += Theme_Changed;
+            this.colors.Changed += Colors_Changed;
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            this.Invalidate();
         }
 
 
@@ -1232,7 +1315,7 @@ namespace LightWinUI3
         {
             Palette palette = Theme.Palette;
             Color surface = Rendering.GetSurfaceColor(this.Parent);
-            this.BackColor = Rendering.Compose(palette.ControlFillDefault, surface);
+            this.BackColor = Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), palette.ControlFillDefault), surface);
             this.ForeColor = Rendering.Compose(palette.TextPrimary, this.BackColor);
         }
 
@@ -1275,13 +1358,14 @@ namespace LightWinUI3
             if (isSelected)
             {
                 RectangleF item = new RectangleF(e.Bounds.X + 2f * scale, e.Bounds.Y + 1f * scale, e.Bounds.Width - 4f * scale, e.Bounds.Height - 2f * scale);
-                fill = palette.SubtleFillSecondary;
+                fill = this.colors.ItemFill.Resolve(ColorStates.ForItem(this.Enabled, true, false, false), palette.SubtleFillSecondary);
                 Rendering.FillRoundedRectangle(graphics, fill, item, Rendering.ControlCornerRadius * scale);
-                Glyphs.DrawSelectionIndicator(graphics, item, this.Enabled, scale);
+                Glyphs.DrawSelectionIndicator(graphics, item, this.Enabled, scale, this.colors.Indicator);
             }
 
             Rectangle textRect = new Rectangle(e.Bounds.X + (int)(isEditPart ? 2f * scale : 12f * scale), e.Bounds.Y, e.Bounds.Width - (int)(16f * scale), e.Bounds.Height);
-            Rendering.DrawText(graphics, this.GetItemText(this.Items[e.Index]), this.Font, textRect, this.Enabled ? palette.TextPrimary : palette.TextDisabled, Rendering.Compose(fill, surface), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            Color text = Glyphs.GetItemText(this.Enabled ? palette.TextPrimary : palette.TextDisabled, isSelected, false, false, this.Enabled, this.colors.ItemText);
+            Rendering.DrawText(graphics, this.GetItemText(this.Items[e.Index]), this.Font, textRect, text, Rendering.Compose(fill, surface), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         }
     }
 }

@@ -194,6 +194,32 @@ namespace LightWinUI3
         public event EventHandler<LightMenuItem> ItemClicked;
 
 
+        /* The optional colors of the menu, those of the LightContextMenu that opens it. Sub menus share them. Null keeps the theme's. */
+        public MenuColors Colors { get; set; } = null;
+
+
+        protected override Color BackgroundColor
+        {
+            get
+            {
+                Color theme = base.BackgroundColor;
+                return this.Colors == null ? theme : Rendering.Compose(this.Colors.Fill.Resolve(ColorState.Default, theme), theme);
+            }
+        }
+
+
+        protected override Color BorderColor
+        {
+            get { return this.Colors == null ? base.BorderColor : this.Colors.Border.Resolve(ColorState.Default, base.BorderColor); }
+        }
+
+
+        private Color GlyphColor(Color theme)
+        {
+            return this.Colors == null ? theme : this.Colors.Glyph.Resolve(ColorState.Default, theme);
+        }
+
+
         public LightMenuPopup(IEnumerable<LightMenuItem> items)
         {
             this.items = items.Where(item => item.Visible).ToList();
@@ -358,6 +384,7 @@ namespace LightWinUI3
 
             this.subMenu = new LightMenuPopup(this.items[index].Items);
             this.subMenu.ParentPopup = this;
+            this.subMenu.Colors = this.Colors;
             this.subMenuIndex = index;
 
             Rectangle item = this.GetItemBounds(index);
@@ -544,7 +571,8 @@ namespace LightWinUI3
 
                 if (item.IsSeparator)
                 {
-                    using (Pen pen = new Pen(Rendering.Compose(palette.DividerStroke, surface), Math.Max(1f, (float)Math.Floor(scale))))
+                    Color separator = this.Colors == null ? palette.DividerStroke : this.Colors.Separator.Resolve(ColorState.Default, palette.DividerStroke);
+                    using (Pen pen = new Pen(Rendering.Compose(separator, surface), Math.Max(1f, (float)Math.Floor(scale))))
                     {
                         float y = itemBounds.Y + itemBounds.Height / 2f;
                         graphics.DrawLine(pen, 0f, y, bounds.Width, y);
@@ -556,11 +584,11 @@ namespace LightWinUI3
                 bool isHot = (i == this.hotIndex || i == this.subMenuIndex) && item.Enabled;
                 bool isPressed = i == this.pressedIndex && isHot;
                 RectangleF row = new RectangleF(padding, itemBounds.Y + 2f * scale, bounds.Width - padding * 2, itemBounds.Height - 4f * scale);
-                Color fill = Glyphs.GetItemFill(false, isHot, isPressed, item.Enabled);
+                Color fill = Glyphs.GetItemFill(false, isHot, isPressed, item.Enabled, this.Colors != null ? this.Colors.ItemFill : null);
                 Rendering.FillRoundedRectangle(graphics, fill, row, Rendering.ControlCornerRadius * scale);
 
                 Color background = Rendering.Compose(fill, surface);
-                Color text = item.Enabled ? palette.TextPrimary : palette.TextDisabled;
+                Color text = Glyphs.GetItemText(item.Enabled ? palette.TextPrimary : palette.TextDisabled, false, isHot, isPressed, item.Enabled, this.Colors != null ? this.Colors.ItemText : null);
                 float x = row.X + 12f * scale;
 
                 if (hasChecks)
@@ -568,7 +596,7 @@ namespace LightWinUI3
                     if (item.Checked)
                     {
                         float size = 16f * scale;
-                        Rendering.DrawCheckMark(graphics, new RectangleF(x - 2f * scale, row.Y + (row.Height - size) / 2f, size, size), Rendering.Compose(text, background), 1.3f * scale);
+                        Rendering.DrawCheckMark(graphics, new RectangleF(x - 2f * scale, row.Y + (row.Height - size) / 2f, size, size), Rendering.Compose(this.GlyphColor(text), background), 1.3f * scale);
                     }
 
                     x += 28f * scale;
@@ -595,12 +623,12 @@ namespace LightWinUI3
                 float right = row.Right - 12f * scale;
                 if (item.HasSubMenu)
                 {
-                    Rendering.DrawChevron(graphics, new PointF(right - 4f * scale, row.Y + row.Height / 2f), 8f * scale, ChevronDirection.Right, Rendering.Compose(item.Enabled ? palette.TextSecondary : palette.TextDisabled, background), 1.2f * scale);
+                    Rendering.DrawChevron(graphics, new PointF(right - 4f * scale, row.Y + row.Height / 2f), 8f * scale, ChevronDirection.Right, Rendering.Compose(this.GlyphColor(item.Enabled ? palette.TextSecondary : palette.TextDisabled), background), 1.2f * scale);
                     right -= 20f * scale;
                 }
 
                 if (item.ShortcutText.Length > 0)
-                    Rendering.DrawText(graphics, item.ShortcutText, font, new Rectangle((int)x, itemBounds.Y, (int)(right - x), itemBounds.Height), item.Enabled ? palette.TextSecondary : palette.TextDisabled, background, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                    Rendering.DrawText(graphics, item.ShortcutText, font, new Rectangle((int)x, itemBounds.Y, (int)(right - x), itemBounds.Height), this.GlyphColor(item.Enabled ? palette.TextSecondary : palette.TextDisabled), background, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             }
         }
     }
@@ -623,6 +651,7 @@ namespace LightWinUI3
     {
         private readonly LightMenuItemCollection items = new LightMenuItemCollection();
         private readonly HashSet<Control> attachedControls = new HashSet<Control>();
+        private readonly MenuColors colors = new MenuColors();
         private LightMenuPopup popup = null;
 
 
@@ -650,6 +679,15 @@ namespace LightWinUI3
 
         [Browsable(false)]
         public Control SourceControl { get; private set; }
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public MenuColors Colors
+        {
+            get { return this.colors; }
+        }
 
 
         public LightContextMenu()
@@ -758,6 +796,7 @@ namespace LightWinUI3
 
             this.SourceControl = control;
             this.popup = new LightMenuPopup(this.items);
+            this.popup.Colors = this.colors;
             this.popup.ItemClicked += Popup_ItemClicked;
             this.popup.PopupClosed += Popup_PopupClosed;
             this.popup.ShowAt(control, control.PointToScreen(position));
@@ -793,6 +832,7 @@ namespace LightWinUI3
             using (LightMenuPopup preview = new LightMenuPopup(this.items))
             {
                 preview.HotIndex = hotIndex;
+                preview.Colors = this.colors;
                 return preview.RenderPreview(owner);
             }
         }

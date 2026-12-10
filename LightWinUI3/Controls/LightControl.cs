@@ -169,6 +169,21 @@ namespace LightWinUI3
         }
 
 
+        /* The state the optional colors are picked for, checked controls use the Checked states. */
+        protected ColorState GetColorState(bool isChecked)
+        {
+            VisualState state = this.CurrentState;
+            return ColorStates.ForToggle(this.Enabled, state == VisualState.Pressed, state == VisualState.PointerOver, isChecked);
+        }
+
+
+        /* Repaints when one of the control's optional colors changes. */
+        protected void Colors_Changed(object sender, EventArgs e)
+        {
+            this.Invalidate();
+        }
+
+
         protected bool IsFocusVisible
         {
             get { return this.forceFocusVisual || (this.Focused && this.ShowFocusCues); }

@@ -172,6 +172,8 @@ namespace LightWinUI3.Native
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        public const int DWMWA_CAPTION_COLOR = 35;
+        public const int DWMWA_COLOR_DEFAULT = unchecked((int)0xFFFFFFFF);
 
         public const int DWMWCP_ROUND = 2;
         public const int DWMWCP_ROUNDSMALL = 3;

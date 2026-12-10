@@ -16,6 +16,7 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(MonthCalendar))]
     public class LightCalendar : LightControl
     {
+        private readonly CalendarColors colors = new CalendarColors();
         private enum CalendarPart
         {
             None,
@@ -96,9 +97,19 @@ namespace LightWinUI3
         public event EventHandler DateSelected;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public CalendarColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightCalendar()
         {
             SetStyle(ControlStyles.Selectable, true);
+            this.colors.Changed += Colors_Changed;
         }
 
 
@@ -358,10 +369,12 @@ namespace LightWinUI3
             Color surface = this.SurfaceColor;
             bool isEnabled = this.Enabled;
             CultureInfo culture = CultureInfo.CurrentCulture;
+            ColorState surfaceState = ColorStates.ForSurface(isEnabled);
+            Color headerText = this.colors.Text.Resolve(surfaceState, isEnabled ? palette.TextPrimary : palette.TextDisabled);
 
             string month = this.displayMonth.ToString("Y", culture);
             Rectangle monthRect = new Rectangle(this.DipInt(16), this.DipInt(8), this.Width - this.DipInt(100), this.DipInt(32));
-            Rendering.DrawText(graphics, month, Typography.GetFont(TextStyle.BodyStrong), monthRect, isEnabled ? palette.TextPrimary : palette.TextDisabled, surface, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            Rendering.DrawText(graphics, month, Typography.GetFont(TextStyle.BodyStrong), monthRect, headerText, surface, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
 
             this.PaintNavigation(graphics, CalendarPart.Previous, ChevronDirection.Up, surface);
             this.PaintNavigation(graphics, CalendarPart.Next, ChevronDirection.Down, surface);
@@ -372,7 +385,7 @@ namespace LightWinUI3
             {
                 RectangleF cell = this.GetDayBounds(i);
                 Rectangle nameRect = new Rectangle((int)cell.X, this.DipInt(48), (int)cell.Width, this.DipInt(32));
-                Rendering.DrawText(graphics, dayNames[(firstDay + i) % 7], this.Font, nameRect, isEnabled ? palette.TextPrimary : palette.TextDisabled, surface, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                Rendering.DrawText(graphics, dayNames[(firstDay + i) % 7], this.Font, nameRect, headerText, surface, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
 
             DateTime first = this.FirstVisibleDay;
@@ -391,25 +404,27 @@ namespace LightWinUI3
                 bool isHot = day == hot && isAvailable;
 
                 Color background = surface;
-                Color text = isAvailable == false ? palette.TextDisabled : isInMonth ? palette.TextPrimary : palette.TextSecondary;
+                ColorState dayState = ColorStates.ForButton(isAvailable, isHot && this.isPartPressed, isHot);
+                Color text = this.colors.Text.Resolve(ColorStates.ForSurface(isAvailable), isAvailable == false ? palette.TextDisabled : isInMonth ? palette.TextPrimary : palette.TextSecondary);
 
                 if (isToday)
                 {
                     Color fill = isAvailable == false ? palette.AccentDisabled : isHot && this.isPartPressed ? palette.AccentTertiary : isHot ? palette.AccentSecondary : palette.AccentDefault;
+                    fill = this.colors.TodayFill.Resolve(dayState, fill);
                     Rendering.FillCircle(graphics, fill, center, radius);
                     background = Rendering.Compose(fill, surface);
-                    text = palette.TextOnAccentPrimary;
+                    text = this.colors.TodayText.Resolve(ColorStates.ForSurface(isAvailable), palette.TextOnAccentPrimary);
                 }
                 else if (isHot)
                 {
-                    Color fill = this.isPartPressed ? palette.SubtleFillTertiary : palette.SubtleFillSecondary;
+                    Color fill = this.colors.DayFill.Resolve(dayState, this.isPartPressed ? palette.SubtleFillTertiary : palette.SubtleFillSecondary);
                     Rendering.FillCircle(graphics, fill, center, radius);
                     background = Rendering.Compose(fill, surface);
                 }
 
                 if (isSelected)
                 {
-                    Rendering.DrawCircle(graphics, isEnabled ? palette.AccentDefault : palette.AccentDisabled, center, radius, Math.Max(1f, this.ScaleFactor));
+                    Rendering.DrawCircle(graphics, this.colors.Selection.Resolve(surfaceState, isEnabled ? palette.AccentDefault : palette.AccentDisabled), center, radius, Math.Max(1f, this.ScaleFactor));
 
                     if (isToday)
                         Rendering.DrawCircle(graphics, Rendering.Compose(palette.TextOnAccentPrimary, background), center, radius - this.Dip(2f), Math.Max(1f, this.ScaleFactor));
@@ -432,7 +447,8 @@ namespace LightWinUI3
             Color fill = this.Enabled == false ? Color.Transparent : isHot && this.isPartPressed ? palette.SubtleFillTertiary : isHot ? palette.SubtleFillSecondary : Color.Transparent;
             Rendering.FillRoundedRectangle(graphics, fill, bounds, this.Dip(Rendering.ControlCornerRadius));
 
-            Color glyph = Rendering.Compose(this.Enabled ? palette.TextSecondary : palette.TextDisabled, Rendering.Compose(fill, surface));
+            Color glyphColor = this.colors.Glyph.Resolve(ColorStates.ForButton(this.Enabled, isHot && this.isPartPressed, isHot), this.Enabled ? palette.TextSecondary : palette.TextDisabled);
+            Color glyph = Rendering.Compose(glyphColor, Rendering.Compose(fill, surface));
             Rendering.DrawChevron(graphics, new PointF(bounds.X + bounds.Width / 2f, bounds.Y + bounds.Height / 2f), this.Dip(10f), direction, glyph, this.Dip(1.2f));
         }
     }
@@ -447,6 +463,7 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(DateTimePicker))]
     public class LightDatePicker : LightControl
     {
+        private readonly PickerColors colors = new PickerColors();
         private DateTime value = DateTime.Today;
         private DateTimePickerFormat format = DateTimePickerFormat.Short;
         private string customFormat = "";
@@ -520,9 +537,19 @@ namespace LightWinUI3
         public event EventHandler ValueChanged;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public PickerColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightDatePicker()
         {
             SetStyle(ControlStyles.Selectable, true);
+            this.colors.Changed += Colors_Changed;
         }
 
 
@@ -676,15 +703,19 @@ namespace LightWinUI3
             Color text;
             LightButton.GetColors(palette, ButtonStyle.Standard, state, this.Enabled, out fill, out borderTop, out borderBottom, out text);
 
+            ColorState colorState = ColorStates.ForButton(this.Enabled, state == VisualState.Pressed, state == VisualState.PointerOver);
+            text = this.Enabled ? palette.TextPrimary : palette.TextDisabled;
+            LightButton.ApplyColors(this.colors.Fill, this.colors.Border, this.colors.Text, colorState, ref fill, ref borderTop, ref borderBottom, ref text);
+
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
             Rendering.DrawElevationBorder(graphics, bounds, radius, borderTop, borderBottom, this.ScaleFactor);
 
             Color background = Rendering.Compose(fill, this.SurfaceColor);
             Rectangle textRect = new Rectangle(this.DipInt(11), 0, this.Width - this.DipInt(48), this.Height);
-            Rendering.DrawText(graphics, this.FormattedValue, this.Font, textRect, this.Enabled ? palette.TextPrimary : palette.TextDisabled, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            Rendering.DrawText(graphics, this.FormattedValue, this.Font, textRect, text, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
             /* Calendar glyph: a rounded page with a header line and two rings. */
-            Color glyph = Rendering.Compose(this.Enabled ? palette.TextSecondary : palette.TextDisabled, background);
+            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(colorState, this.Enabled ? palette.TextSecondary : palette.TextDisabled), background);
             float size = this.Dip(14f);
             RectangleF page = new RectangleF(this.Width - this.Dip(20f) - size / 2f, (this.Height - size) / 2f + this.Dip(1f), size, size - this.Dip(1f));
             Rendering.DrawRoundedRectangle(graphics, glyph, page, this.Dip(2.5f), this.Dip(1.1f));
@@ -712,6 +743,7 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(DateTimePicker))]
     public class LightTimePicker : LightControl
     {
+        private readonly PickerColors colors = new PickerColors();
         private TimeSpan time = new TimeSpan(DateTime.Now.Hour, DateTime.Now.Minute, 0);
         private bool use24Hour = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains("H");
         private int minuteIncrement = 1;
@@ -769,9 +801,19 @@ namespace LightWinUI3
         public event EventHandler TimeChanged;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public PickerColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightTimePicker()
         {
             SetStyle(ControlStyles.Selectable, true);
+            this.colors.Changed += Colors_Changed;
         }
 
 
@@ -958,6 +1000,10 @@ namespace LightWinUI3
             Color text;
             LightButton.GetColors(palette, ButtonStyle.Standard, state, this.Enabled, out fill, out borderTop, out borderBottom, out text);
 
+            ColorState colorState = ColorStates.ForButton(this.Enabled, state == VisualState.Pressed, state == VisualState.PointerOver);
+            text = this.Enabled ? palette.TextPrimary : palette.TextDisabled;
+            LightButton.ApplyColors(this.colors.Fill, this.colors.Border, this.colors.Text, colorState, ref fill, ref borderTop, ref borderBottom, ref text);
+
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
             Rendering.DrawElevationBorder(graphics, bounds, radius, borderTop, borderBottom, this.ScaleFactor);
 
@@ -965,12 +1011,12 @@ namespace LightWinUI3
             string[] fields = this.GetFieldTexts();
             float fieldWidth = (float)this.Width / fields.Length;
 
-            using (Pen divider = new Pen(Rendering.Compose(palette.DividerStroke, background), Math.Max(1f, this.ScaleFactor)))
+            using (Pen divider = new Pen(Rendering.Compose(this.colors.Glyph.Resolve(colorState, palette.DividerStroke), background), Math.Max(1f, this.ScaleFactor)))
             {
                 for (int i = 0; i < fields.Length; i++)
                 {
                     Rectangle fieldRect = new Rectangle((int)(i * fieldWidth), 0, (int)fieldWidth, this.Height);
-                    Rendering.DrawText(graphics, fields[i], this.Font, fieldRect, this.Enabled ? palette.TextPrimary : palette.TextDisabled, background, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                    Rendering.DrawText(graphics, fields[i], this.Font, fieldRect, text, background, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
 
                     if (i > 0)
                         graphics.DrawLine(divider, i * fieldWidth, 0f, i * fieldWidth, this.Height);

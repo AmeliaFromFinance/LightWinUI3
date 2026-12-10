@@ -16,6 +16,7 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(TrackBar))]
     public class LightSlider : LightControl
     {
+        private readonly SliderColors colors = new SliderColors();
         private int minimum = 0;
         private int maximum = 100;
         private int value = 0;
@@ -117,8 +118,18 @@ namespace LightWinUI3
         public event EventHandler ValueChanged;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public SliderColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightSlider()
         {
+            this.colors.Changed += Colors_Changed;
             SetStyle(ControlStyles.Selectable, true);
         }
 
@@ -284,8 +295,10 @@ namespace LightWinUI3
             float thickness = this.Dip(4f);
             float thumb = this.PositionOf(this.Fraction);
 
-            Color trackColor = isEnabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled;
-            Color fillColor = isEnabled ? palette.AccentDefault : palette.AccentDisabled;
+            ColorState surfaceState = ColorStates.ForSurface(isEnabled);
+            ColorState thumbState = ColorStates.ForButton(isEnabled, state == VisualState.Pressed || this.isDragging, state == VisualState.PointerOver);
+            Color trackColor = this.colors.Track.Resolve(surfaceState, isEnabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled);
+            Color fillColor = this.colors.Value.Resolve(surfaceState, isEnabled ? palette.AccentDefault : palette.AccentDisabled);
 
             this.FillTrack(graphics, trackColor, this.TrackStart, this.TrackStart + this.TrackLength, across, thickness);
             this.FillTrack(graphics, fillColor, this.TrackStart, thumb, across, thickness);
@@ -307,12 +320,14 @@ namespace LightWinUI3
             /* The thumb: a raised disc with an accent dot that grows on hover and shrinks while pressed. */
             PointF center = this.ToPoint(thumb, across);
             float outer = this.Dip(10f);
-            Rendering.FillCircle(graphics, palette.ControlSolidFill, center, outer);
+            Color thumbColor = this.colors.Thumb.Resolve(thumbState, palette.ControlSolidFill);
+            Rendering.FillCircle(graphics, thumbColor, center, outer);
             Rendering.DrawElevationBorder(graphics, new RectangleF(center.X - outer, center.Y - outer, outer * 2f, outer * 2f), outer, palette.ControlStrokeDefault, palette.ControlStrokeSecondary, this.ScaleFactor);
 
             float inner = isEnabled == false ? 6f : state == VisualState.Pressed || this.isDragging ? 5f : state == VisualState.PointerOver ? 7f : 6f;
             Color innerColor = isEnabled == false ? palette.AccentDisabled : state == VisualState.Pressed ? palette.AccentTertiary : state == VisualState.PointerOver ? palette.AccentSecondary : palette.AccentDefault;
-            Rendering.FillCircle(graphics, Rendering.Compose(innerColor, palette.ControlSolidFill), center, this.Dip(inner));
+            innerColor = this.colors.ThumbCenter.Resolve(thumbState, innerColor);
+            Rendering.FillCircle(graphics, Rendering.Compose(innerColor, thumbColor), center, this.Dip(inner));
 
             if (this.IsFocusVisible)
                 Rendering.DrawFocusVisual(graphics, new RectangleF(0f, 0f, this.Width, this.Height), this.Dip(Rendering.ControlCornerRadius), this.ScaleFactor);
@@ -352,6 +367,7 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(ProgressBar))]
     public class LightProgressBar : LightControl
     {
+        private readonly ProgressBarColors colors = new ProgressBarColors();
         private int minimum = 0;
         private int maximum = 100;
         private int value = 0;
@@ -441,8 +457,18 @@ namespace LightWinUI3
         public float ForcedPhase { get; set; } = -1f;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ProgressBarColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightProgressBar()
         {
+            this.colors.Changed += Colors_Changed;
             this.displayedValue = new AnimatedValue(this, 0f);
             SetStyle(ControlStyles.Selectable, false);
             this.TabStop = false;
@@ -502,13 +528,16 @@ namespace LightWinUI3
             float thickness = Math.Min(this.Height, this.Dip(3f));
             float width = this.Width;
 
+            ColorState colorState = ColorStates.ForSurface(this.Enabled);
             Color indicator = this.Enabled == false ? palette.AccentDisabled : this.state == ProgressState.Paused ? palette.Caution : this.state == ProgressState.Error ? palette.Critical : palette.AccentDefault;
+            StateColors indicatorColors = this.state == ProgressState.Paused ? this.colors.PausedIndicator : this.state == ProgressState.Error ? this.colors.ErrorIndicator : this.colors.Indicator;
+            indicator = indicatorColors.Resolve(colorState, indicator);
 
             /* Determinate bars show a thin track, indeterminate ones only the moving segment. */
             if (this.isIndeterminate == false)
             {
                 float trackThickness = Math.Max(1f, (float)Math.Floor(this.ScaleFactor));
-                using (SolidBrush brush = new SolidBrush(palette.ControlStrongStrokeDefault))
+                using (SolidBrush brush = new SolidBrush(this.colors.Track.Resolve(colorState, palette.ControlStrongStrokeDefault)))
                 {
                     graphics.FillRectangle(brush, 0f, center - trackThickness / 2f, width, trackThickness);
                 }
@@ -551,6 +580,7 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(ProgressBar))]
     public class LightProgressRing : LightControl
     {
+        private readonly ProgressRingColors colors = new ProgressRingColors();
         private bool isActive = true;
         private bool isIndeterminate = true;
         private int value = 0;
@@ -606,8 +636,18 @@ namespace LightWinUI3
         public float ForcedPhase { get; set; } = -1f;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ProgressRingColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightProgressRing()
         {
+            this.colors.Changed += Colors_Changed;
             SetStyle(ControlStyles.Selectable, false);
             this.TabStop = false;
         }
@@ -669,7 +709,8 @@ namespace LightWinUI3
             float size = Math.Min(this.Width, this.Height);
             float thickness = Math.Max(2f, size / 8f);
             RectangleF ring = new RectangleF((this.Width - size) / 2f + thickness / 2f, (this.Height - size) / 2f + thickness / 2f, size - thickness, size - thickness);
-            Color color = this.Enabled ? palette.AccentDefault : palette.AccentDisabled;
+            ColorState colorState = ColorStates.ForSurface(this.Enabled);
+            Color color = this.colors.Indicator.Resolve(colorState, this.Enabled ? palette.AccentDefault : palette.AccentDisabled);
 
             using (Pen pen = new Pen(color, thickness))
             {
@@ -678,7 +719,7 @@ namespace LightWinUI3
 
                 if (this.isIndeterminate == false)
                 {
-                    using (Pen track = new Pen(palette.ControlStrongStrokeDisabled, thickness))
+                    using (Pen track = new Pen(this.colors.Track.Resolve(colorState, palette.ControlStrongStrokeDisabled), thickness))
                     {
                         graphics.DrawEllipse(track, ring);
                     }
@@ -708,6 +749,7 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(VScrollBar))]
     public class LightScrollBar : LightControl
     {
+        private readonly ScrollBarColors colors = new ScrollBarColors();
         private enum ScrollPart
         {
             None,
@@ -825,8 +867,18 @@ namespace LightWinUI3
         public event EventHandler ValueChanged;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ScrollBarColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightScrollBar()
         {
+            this.colors.Changed += Colors_Changed;
             SetStyle(ControlStyles.Selectable, false);
             this.TabStop = false;
             this.expansion = new AnimatedValue(this, 0f);
@@ -1066,6 +1118,7 @@ namespace LightWinUI3
 
             Palette palette = this.Palette;
             float expanded = this.ForcedState == VisualState.Rest ? 0f : this.ForcedState != VisualState.Auto ? 1f : this.expansion.Value;
+            ColorState colorState = ColorStates.ForSurface(this.Enabled);
             float across = this.IsVertical ? this.Width : this.Height;
             float thickness = this.Dip(2f + 4f * expanded);
             float start;
@@ -1074,10 +1127,12 @@ namespace LightWinUI3
 
             if (expanded > 0.01f)
             {
-                Color track = Color.FromArgb((int)(palette.FlyoutBackground.A * expanded), palette.FlyoutBackground);
+                Color trackBase = this.colors.Track.Resolve(colorState, palette.FlyoutBackground);
+                Color track = Color.FromArgb((int)(trackBase.A * expanded), trackBase);
                 Rendering.FillRoundedRectangle(graphics, track, new RectangleF(0f, 0f, this.Width, this.Height), this.Dip(6f));
 
-                Color arrow = Color.FromArgb((int)(255 * expanded), Rendering.Compose(palette.ControlStrongFillDefault, Rendering.Compose(palette.FlyoutBackground, this.SurfaceColor)));
+                Color arrowBase = this.colors.Arrow.Resolve(colorState, palette.ControlStrongFillDefault);
+                Color arrow = Color.FromArgb((int)(255 * expanded), Rendering.Compose(arrowBase, Rendering.Compose(trackBase, this.SurfaceColor)));
                 float half = this.ArrowLength / 2f;
 
                 if (this.IsVertical)
@@ -1094,7 +1149,7 @@ namespace LightWinUI3
 
             /* The thin thumb rests near the outer edge, the expanded one sits in the middle. */
             float offset = (across - thickness) / 2f + (across / 2f - this.Dip(4f)) * (1f - expanded) * 0.5f;
-            Color thumbColor = this.Enabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled;
+            Color thumbColor = this.colors.Thumb.Resolve(colorState, this.Enabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled);
             RectangleF thumb = this.IsVertical
                                             ? new RectangleF(offset, start, thickness, length)
                                             : new RectangleF(start, offset, length, thickness);

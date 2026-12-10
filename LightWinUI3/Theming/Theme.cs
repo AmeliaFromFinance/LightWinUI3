@@ -17,6 +17,7 @@ namespace LightWinUI3
         System,
         Light,
         Dark,
+        Black
     }
 
 
@@ -101,8 +102,11 @@ namespace LightWinUI3
             AttachSystemListener();
 
             wasSystemDark = IsSystemDark();
-            bool isDark = mode == ThemeMode.Dark || (mode == ThemeMode.System && wasSystemDark);
 
+            if (mode == ThemeMode.Black)
+                return Palette.CreateBlack(accentColor);
+
+            bool isDark = mode == ThemeMode.Dark || (mode == ThemeMode.System && wasSystemDark);
             return isDark ? Palette.CreateDark(accentColor) : Palette.CreateLight(accentColor);
         }
 
@@ -241,7 +245,7 @@ namespace LightWinUI3
         }
 
 
-        /* Dark title bar on Windows 10 1809 and later, rounded corners on Windows 11. */
+        /* Dark title bar on Windows 10 1809 and later, rounded corners and a black title bar for the black theme on Windows 11. */
         public static void ApplyWindowFrame(Form form, bool isPopup)
         {
             if (form == null || form.IsHandleCreated == false)
@@ -264,6 +268,10 @@ namespace LightWinUI3
 
                 int corners = isPopup ? DWMAPI.DWMWCP_ROUNDSMALL : DWMAPI.DWMWCP_ROUND;
                 DWMAPI.DwmSetWindowAttribute(handle, DWMAPI.DWMWA_WINDOW_CORNER_PREFERENCE, ref corners, sizeof(int));
+
+                /* COLORREF black, or the default caption color for every other theme. */
+                int captionColor = mode == ThemeMode.Black ? 0x00000000 : DWMAPI.DWMWA_COLOR_DEFAULT;
+                DWMAPI.DwmSetWindowAttribute(handle, DWMAPI.DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
             }
             catch
             {

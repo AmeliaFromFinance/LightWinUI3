@@ -17,11 +17,31 @@ namespace LightWinUI3
     */
     public class LightForm : Form, ILightSurface
     {
+        private readonly FormColors colors = new FormColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public FormColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightForm()
         {
             this.Font = Typography.Body;
             this.ApplyColors();
             Theme.Changed += Theme_Changed;
+            this.colors.Changed += Colors_Changed;
+        }
+
+
+        /* Controls in the window compose their colors over its background, so the whole theme is applied again. */
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            Theme.Refresh();
         }
 
 
@@ -36,7 +56,11 @@ namespace LightWinUI3
 
         public Color SurfaceColor
         {
-            get { return Theme.Palette.SolidBackgroundBase; }
+            get
+            {
+                Color theme = Theme.Palette.SolidBackgroundBase;
+                return Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), theme), theme);
+            }
         }
 
 
@@ -52,8 +76,9 @@ namespace LightWinUI3
         private void ApplyColors()
         {
             Palette palette = Theme.Palette;
-            this.BackColor = palette.SolidBackgroundBase;
-            this.ForeColor = Rendering.Compose(palette.TextPrimary, palette.SolidBackgroundBase);
+            Color surface = this.SurfaceColor;
+            this.BackColor = surface;
+            this.ForeColor = Rendering.Compose(this.colors.Text.Resolve(ColorStates.ForSurface(this.Enabled), palette.TextPrimary), surface);
         }
 
 
@@ -303,6 +328,18 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(ToolTip))]
     public class LightSystemToolTip : ToolTip
     {
+        private readonly ToolTipColors colors = new ToolTipColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ToolTipColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightSystemToolTip()
         {
             this.Init();
@@ -334,16 +371,19 @@ namespace LightWinUI3
         private void LightSystemToolTip_Draw(object sender, DrawToolTipEventArgs e)
         {
             Palette palette = Theme.Palette;
+            Color background = Rendering.Compose(this.colors.Fill.Resolve(ColorState.Default, palette.FlyoutBackground), palette.FlyoutBackground);
+            Color border = this.colors.Border.Resolve(ColorState.Default, palette.FlyoutStroke);
+            Color text = this.colors.Text.Resolve(ColorState.Default, palette.TextPrimary);
 
-            using (SolidBrush brush = new SolidBrush(palette.FlyoutBackground))
-            using (Pen pen = new Pen(palette.FlyoutStroke))
+            using (SolidBrush brush = new SolidBrush(background))
+            using (Pen pen = new Pen(border))
             {
                 e.Graphics.FillRectangle(brush, e.Bounds);
                 e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
             }
 
             Rectangle textRect = new Rectangle(9, 7, e.Bounds.Width - 18, e.Bounds.Height - 14);
-            TextRenderer.DrawText(e.Graphics, e.ToolTipText, Typography.Body, textRect, Rendering.Compose(palette.TextPrimary, palette.FlyoutBackground), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(e.Graphics, e.ToolTipText, Typography.Body, textRect, Rendering.Compose(text, background), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
         }
     }
 }

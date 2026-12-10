@@ -17,10 +17,21 @@ namespace LightWinUI3
     public class LightListView : ListView
     {
         private ListViewItem hotItem = null;
+        private readonly ListViewColors colors = new ListViewColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ListViewColors Colors
+        {
+            get { return this.colors; }
+        }
 
 
         public LightListView()
         {
+            this.colors.Changed += Colors_Changed;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
             this.OwnerDraw = true;
             this.View = View.Details;
@@ -56,8 +67,16 @@ namespace LightWinUI3
 
         private void ApplyColors()
         {
-            this.BackColor = Rendering.GetSurfaceColor(this.Parent);
+            Color surface = Rendering.GetSurfaceColor(this.Parent);
+            this.BackColor = Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), surface), surface);
             this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.BackColor);
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            this.Invalidate();
         }
 
 
@@ -126,14 +145,15 @@ namespace LightWinUI3
                 e.Graphics.FillRectangle(brush, e.Bounds);
             }
 
-            using (Pen pen = new Pen(Rendering.Compose(palette.DividerStroke, surface)))
+            ColorState colorState = ColorStates.ForSurface(this.Enabled);
+            using (Pen pen = new Pen(Rendering.Compose(this.colors.Divider.Resolve(colorState, palette.DividerStroke), surface)))
             {
                 e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
             }
 
             int padding = (int)Math.Round(12 * this.ScaleFactor);
             Rectangle textRect = new Rectangle(e.Bounds.X + padding, e.Bounds.Y, e.Bounds.Width - padding * 2, e.Bounds.Height);
-            Rendering.DrawText(e.Graphics, e.Header.Text, this.Font, textRect, palette.TextSecondary, surface, GetAlignmentFlags(e.Header.TextAlign) | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            Rendering.DrawText(e.Graphics, e.Header.Text, this.Font, textRect, this.colors.HeaderText.Resolve(colorState, palette.TextSecondary), surface, GetAlignmentFlags(e.Header.TextAlign) | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
 
 
@@ -159,10 +179,10 @@ namespace LightWinUI3
             bool isHot = e.Item == this.hotItem;
             RectangleF row = new RectangleF(e.Bounds.X + 4f * scale, e.Bounds.Y + 1f * scale, e.Bounds.Width - 8f * scale, e.Bounds.Height - 2f * scale);
 
-            Rendering.FillRoundedRectangle(graphics, Glyphs.GetItemFill(isSelected, isHot, false, this.Enabled), row, Rendering.ControlCornerRadius * scale);
+            Rendering.FillRoundedRectangle(graphics, Glyphs.GetItemFill(isSelected, isHot, false, this.Enabled, this.colors.ItemFill), row, Rendering.ControlCornerRadius * scale);
 
             if (isSelected)
-                Glyphs.DrawSelectionIndicator(graphics, row, this.Enabled, scale);
+                Glyphs.DrawSelectionIndicator(graphics, row, this.Enabled, scale, this.colors.Indicator);
         }
 
 
@@ -177,8 +197,9 @@ namespace LightWinUI3
             Palette palette = Theme.Palette;
             float scale = this.ScaleFactor;
             bool isHot = e.Item == this.hotItem;
-            Color background = Rendering.Compose(Glyphs.GetItemFill(e.Item.Selected, isHot, false, this.Enabled), this.BackColor);
+            Color background = Rendering.Compose(Glyphs.GetItemFill(e.Item.Selected, isHot, false, this.Enabled, this.colors.ItemFill), this.BackColor);
             Color text = this.Enabled == false ? palette.TextDisabled : e.ColumnIndex == 0 ? palette.TextPrimary : palette.TextSecondary;
+            text = Glyphs.GetItemText(text, e.Item.Selected, isHot, false, this.Enabled, this.colors.ItemText);
 
             int padding = (int)Math.Round(12 * scale);
             Rectangle textRect = new Rectangle(e.Bounds.X + padding, e.Bounds.Y, Math.Max(0, e.Bounds.Width - padding * 2), e.Bounds.Height);
@@ -206,8 +227,21 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(TreeView))]
     public class LightTreeView : TreeView
     {
+        private readonly TreeViewColors colors = new TreeViewColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public TreeViewColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightTreeView()
         {
+            this.colors.Changed += Colors_Changed;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
             this.DrawMode = TreeViewDrawMode.OwnerDrawAll;
             this.FullRowSelect = true;
@@ -246,8 +280,16 @@ namespace LightWinUI3
 
         private void ApplyColors()
         {
-            this.BackColor = Rendering.GetSurfaceColor(this.Parent);
+            Color surface = Rendering.GetSurfaceColor(this.Parent);
+            this.BackColor = Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), surface), surface);
             this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.BackColor);
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            this.Invalidate();
         }
 
 
@@ -289,11 +331,11 @@ namespace LightWinUI3
             bool isEnabled = this.Enabled;
             RectangleF row = new RectangleF(4f * scale, rowBounds.Y + 2f * scale, rowBounds.Width - 8f * scale, rowBounds.Height - 4f * scale);
 
-            Color fill = Glyphs.GetItemFill(isSelected, isHot, false, isEnabled);
+            Color fill = Glyphs.GetItemFill(isSelected, isHot, false, isEnabled, this.colors.ItemFill);
             Rendering.FillRoundedRectangle(graphics, fill, row, Rendering.ControlCornerRadius * scale);
 
             if (isSelected)
-                Glyphs.DrawSelectionIndicator(graphics, row, isEnabled, scale);
+                Glyphs.DrawSelectionIndicator(graphics, row, isEnabled, scale, this.colors.Indicator);
 
             /* The chevron sits where the native plus/minus button is, so clicking it still expands the node. */
             Color background = Rendering.Compose(fill, surface);
@@ -303,12 +345,13 @@ namespace LightWinUI3
             if (e.Node.Nodes.Count > 0 && level > 0)
             {
                 PointF center = new PointF(glyphCenter, rowBounds.Y + rowBounds.Height / 2f);
-                Rendering.DrawChevron(graphics, center, 8f * scale, e.Node.IsExpanded ? ChevronDirection.Down : ChevronDirection.Right, Rendering.Compose(isEnabled ? palette.TextSecondary : palette.TextDisabled, background), 1.2f * scale);
+                Rendering.DrawChevron(graphics, center, 8f * scale, e.Node.IsExpanded ? ChevronDirection.Down : ChevronDirection.Right, Rendering.Compose(this.colors.Glyph.Resolve(ColorStates.ForSurface(isEnabled), isEnabled ? palette.TextSecondary : palette.TextDisabled), background), 1.2f * scale);
             }
 
             int textX = (int)(level * this.Indent + 10f * scale);
             Rectangle textRect = new Rectangle(textX, rowBounds.Y, Math.Max(0, rowBounds.Width - textX - (int)(8 * scale)), rowBounds.Height);
-            Rendering.DrawText(graphics, e.Node.Text, e.Node.NodeFont ?? this.Font, textRect, isEnabled ? palette.TextPrimary : palette.TextDisabled, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            Color text = Glyphs.GetItemText(isEnabled ? palette.TextPrimary : palette.TextDisabled, isSelected, isHot, false, isEnabled, this.colors.ItemText);
+            Rendering.DrawText(graphics, e.Node.Text, e.Node.NodeFont ?? this.Font, textRect, text, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
     }
 
@@ -321,8 +364,21 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(DataGridView))]
     public class LightDataGridView : DataGridView
     {
+        private readonly DataGridViewColors colors = new DataGridViewColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public DataGridViewColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightDataGridView()
         {
+            this.colors.Changed += Colors_Changed;
             this.BorderStyle = BorderStyle.None;
             this.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
             this.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
@@ -368,6 +424,13 @@ namespace LightWinUI3
         }
 
 
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            this.Invalidate();
+        }
+
+
         /* The grid's scroll bars are separate native windows. */
         private void ApplyNativeTheme()
         {
@@ -379,28 +442,33 @@ namespace LightWinUI3
         private void ApplyColors()
         {
             Palette palette = Theme.Palette;
-            Color surface = Rendering.GetSurfaceColor(this.Parent);
-            Color selection = Rendering.Compose(palette.SubtleFillSecondary, surface);
-            Color text = Rendering.Compose(palette.TextPrimary, surface);
+            ColorState colorState = ColorStates.ForSurface(this.Enabled);
+            Color parent = Rendering.GetSurfaceColor(this.Parent);
+            Color surface = Rendering.Compose(this.colors.Fill.Resolve(colorState, parent), parent);
+            Color selection = Rendering.Compose(this.colors.SelectionFill.Resolve(colorState, palette.SubtleFillSecondary), surface);
+            Color text = Rendering.Compose(this.colors.Text.Resolve(colorState, palette.TextPrimary), surface);
+            Color selectionText = Rendering.Compose(this.colors.SelectionText.Resolve(colorState, palette.TextPrimary), selection);
+            Color headerText = Rendering.Compose(this.colors.HeaderText.Resolve(colorState, palette.TextSecondary), parent);
 
-            this.BackgroundColor = surface;
-            this.GridColor = Rendering.Compose(palette.DividerStroke, surface);
+            this.BackgroundColor = parent;
+            this.GridColor = Rendering.Compose(this.colors.Grid.Resolve(colorState, palette.DividerStroke), surface);
 
             this.DefaultCellStyle.BackColor = surface;
             this.DefaultCellStyle.ForeColor = text;
             this.DefaultCellStyle.SelectionBackColor = selection;
-            this.DefaultCellStyle.SelectionForeColor = text;
+            this.DefaultCellStyle.SelectionForeColor = selectionText;
             this.DefaultCellStyle.Padding = new Padding(8, 0, 8, 0);
 
-            this.ColumnHeadersDefaultCellStyle.BackColor = surface;
-            this.ColumnHeadersDefaultCellStyle.ForeColor = Rendering.Compose(palette.TextSecondary, surface);
-            this.ColumnHeadersDefaultCellStyle.SelectionBackColor = surface;
-            this.ColumnHeadersDefaultCellStyle.SelectionForeColor = Rendering.Compose(palette.TextSecondary, surface);
+            this.ColumnHeadersDefaultCellStyle.BackColor = parent;
+            this.ColumnHeadersDefaultCellStyle.ForeColor = headerText;
+            this.ColumnHeadersDefaultCellStyle.SelectionBackColor = parent;
+            this.ColumnHeadersDefaultCellStyle.SelectionForeColor = headerText;
             this.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 8, 0);
 
             this.RowHeadersDefaultCellStyle.BackColor = surface;
             this.RowHeadersDefaultCellStyle.ForeColor = text;
             this.RowHeadersDefaultCellStyle.SelectionBackColor = selection;
+            this.RowHeadersDefaultCellStyle.SelectionForeColor = selectionText;
         }
     }
 
@@ -414,10 +482,21 @@ namespace LightWinUI3
     public class LightTabControl : TabControl
     {
         private int hotIndex = -1;
+        private readonly TabControlColors colors = new TabControlColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public TabControlColors Colors
+        {
+            get { return this.colors; }
+        }
 
 
         public LightTabControl()
         {
+            this.colors.Changed += Colors_Changed;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             this.Padding = new Point(14, 8);
             Theme.Changed += Theme_Changed;
@@ -452,13 +531,23 @@ namespace LightWinUI3
         }
 
 
+        /* Controls on the pages compose their colors over the page, so the whole theme is applied again. */
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            Theme.Refresh();
+        }
+
+
         private void ApplyPageColors()
         {
-            foreach (TabPage page in this.TabPages)
+            Color surface = this.Surface;
+            Color page = Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), surface), surface);
+
+            foreach (TabPage tabPage in this.TabPages)
             {
-                page.UseVisualStyleBackColor = false;
-                page.BackColor = this.Surface;
-                page.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, page.BackColor);
+                tabPage.UseVisualStyleBackColor = false;
+                tabPage.BackColor = page;
+                tabPage.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, page);
             }
         }
 
@@ -549,10 +638,11 @@ namespace LightWinUI3
                 bool isHot = i == this.hotIndex;
 
                 RectangleF item = new RectangleF(tab.X + 2f * scale, tab.Y + 2f * scale, tab.Width - 4f * scale, tab.Height - 4f * scale);
-                Color fill = this.Enabled && isHot && isSelected == false ? palette.SubtleFillSecondary : Color.Transparent;
+                ColorState tabState = ColorStates.ForItem(this.Enabled, isSelected, false, isHot);
+                Color fill = this.colors.TabFill.Resolve(tabState, this.Enabled && isHot && isSelected == false ? palette.SubtleFillSecondary : Color.Transparent);
                 Rendering.FillRoundedRectangle(graphics, fill, item, Rendering.ControlCornerRadius * scale);
 
-                Color text = this.Enabled == false ? palette.TextDisabled : isSelected || isHot ? palette.TextPrimary : palette.TextSecondary;
+                Color text = this.colors.TabText.Resolve(tabState, this.Enabled == false ? palette.TextDisabled : isSelected || isHot ? palette.TextPrimary : palette.TextSecondary);
                 Font font = isSelected ? Typography.GetFont(TextStyle.BodyStrong) : this.Font;
                 Rendering.DrawText(graphics, this.TabPages[i].Text, font, tab, text, Rendering.Compose(fill, surface), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
 
@@ -561,7 +651,7 @@ namespace LightWinUI3
                     float width = 16f * scale;
                     float height = 3f * scale;
                     RectangleF indicator = new RectangleF(tab.X + (tab.Width - width) / 2f, tab.Bottom - height - 1f * scale, width, height);
-                    Rendering.FillRoundedRectangle(graphics, this.Enabled ? palette.AccentDefault : palette.AccentDisabled, indicator, height / 2f);
+                    Rendering.FillRoundedRectangle(graphics, this.colors.Indicator.Resolve(ColorStates.ForSurface(this.Enabled), this.Enabled ? palette.AccentDefault : palette.AccentDisabled), indicator, height / 2f);
                 }
 
                 if (isSelected && this.Focused && this.ShowFocusCues)
@@ -580,10 +670,21 @@ namespace LightWinUI3
     public class LightSplitContainer : SplitContainer
     {
         private bool isSplitterHot = false;
+        private readonly SplitContainerColors colors = new SplitContainerColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public SplitContainerColors Colors
+        {
+            get { return this.colors; }
+        }
 
 
         public LightSplitContainer()
         {
+            this.colors.Changed += Colors_Changed;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
             this.SplitterWidth = 5;
             this.ApplyColors();
@@ -623,6 +724,12 @@ namespace LightWinUI3
         }
 
 
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.Invalidate();
+        }
+
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -644,6 +751,21 @@ namespace LightWinUI3
         }
 
 
+        /* The splitter shows its Pressed color while it's dragged. */
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            this.Invalidate(this.SplitterRectangle);
+        }
+
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            this.Invalidate(this.SplitterRectangle);
+        }
+
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics graphics = e.Graphics;
@@ -656,7 +778,8 @@ namespace LightWinUI3
                 graphics.FillRectangle(brush, splitter);
             }
 
-            Color line = Rendering.Compose(this.isSplitterHot ? palette.ControlStrongStrokeDefault : palette.DividerStroke, surface);
+            Color theme = this.isSplitterHot ? palette.ControlStrongStrokeDefault : palette.DividerStroke;
+            Color line = Rendering.Compose(this.colors.Splitter.Resolve(ColorStates.ForButton(this.Enabled, this.isSplitterHot && Control.MouseButtons == MouseButtons.Left, this.isSplitterHot), theme), surface);
             using (Pen pen = new Pen(line, this.isSplitterHot ? 2f : 1f))
             {
                 if (this.Orientation == Orientation.Vertical)

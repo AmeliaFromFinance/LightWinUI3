@@ -82,6 +82,7 @@ namespace LightWinUI3.Gallery
 
             this.pageMenu.Items.Add("Light theme", (sender, e) => Theme.Mode = ThemeMode.Light);
             this.pageMenu.Items.Add("Dark theme", (sender, e) => Theme.Mode = ThemeMode.Dark);
+            this.pageMenu.Items.Add("Black theme", (sender, e) => Theme.Mode = ThemeMode.Black);
             this.pageMenu.Items.Add("Follow Windows", (sender, e) => Theme.Mode = ThemeMode.System);
             this.pageMenu.Items.AddSeparator();
             this.pageMenu.Items.Add("Export preview sheets…", ExportButton_Click);

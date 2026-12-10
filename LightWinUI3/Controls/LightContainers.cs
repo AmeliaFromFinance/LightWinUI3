@@ -28,6 +28,7 @@ namespace LightWinUI3
     public class LightPanel : Panel, ILightSurface
     {
         private SurfaceLevel level = SurfaceLevel.Base;
+        private readonly PanelColors colors = new PanelColors();
 
 
         [Category("Appearance")]
@@ -53,11 +54,28 @@ namespace LightWinUI3
         }
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public PanelColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightPanel()
         {
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
             this.ApplyColors();
             Theme.Changed += Theme_Changed;
+            this.colors.Changed += Colors_Changed;
+        }
+
+
+        /* Controls inside compose their colors over this surface, so the whole theme is applied again. */
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            Theme.Refresh();
         }
 
 
@@ -96,17 +114,25 @@ namespace LightWinUI3
             get
             {
                 Palette palette = Theme.Palette;
+                Color theme;
+
                 switch (this.level)
                 {
                     case SurfaceLevel.Secondary:
-                        return palette.SolidBackgroundSecondary;
+                        theme = palette.SolidBackgroundSecondary;
+                        break;
                     case SurfaceLevel.Tertiary:
-                        return palette.SolidBackgroundTertiary;
+                        theme = palette.SolidBackgroundTertiary;
+                        break;
                     case SurfaceLevel.Layer:
-                        return Rendering.Compose(palette.LayerFill, palette.SolidBackgroundBase);
+                        theme = Rendering.Compose(palette.LayerFill, palette.SolidBackgroundBase);
+                        break;
                     default:
-                        return palette.SolidBackgroundBase;
+                        theme = palette.SolidBackgroundBase;
+                        break;
                 }
+
+                return Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), theme), theme);
             }
         }
 
@@ -130,6 +156,7 @@ namespace LightWinUI3
     {
         private string header = "";
         private TextStyle headerStyle = TextStyle.Subtitle;
+        private readonly CardColors colors;
 
 
         [Category("Appearance")]
@@ -172,12 +199,38 @@ namespace LightWinUI3
         }
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public CardColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightCard()
         {
+            this.colors = this.CreateColors();
+            this.colors.Changed += Colors_Changed;
+
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             this.BackColor = Color.Transparent;
             this.Padding = new Padding(16);
             Theme.Changed += Theme_Changed;
+        }
+
+
+        /* Expanders bring their own colors with the extra header parts. */
+        protected virtual CardColors CreateColors()
+        {
+            return new CardColors();
+        }
+
+
+        /* Controls inside compose their colors over this surface, so the whole theme is applied again. */
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            Theme.Refresh();
         }
 
 
@@ -218,7 +271,19 @@ namespace LightWinUI3
 
         public Color SurfaceColor
         {
-            get { return Rendering.Compose(Theme.Palette.CardBackground, Rendering.GetSurfaceColor(this.Parent)); }
+            get { return Rendering.Compose(this.CardFill, Rendering.GetSurfaceColor(this.Parent)); }
+        }
+
+
+        protected Color CardFill
+        {
+            get { return this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), Theme.Palette.CardBackground); }
+        }
+
+
+        protected Color CardText
+        {
+            get { return this.colors.Text.Resolve(ColorStates.ForSurface(this.Enabled), this.Enabled ? Theme.Palette.TextPrimary : Theme.Palette.TextDisabled); }
         }
 
 
@@ -256,8 +321,8 @@ namespace LightWinUI3
             RectangleF bounds = new RectangleF(0f, 0f, this.Width, this.Height);
             float radius = Rendering.OverlayCornerRadius * scale;
 
-            Rendering.FillRoundedRectangle(graphics, palette.CardBackground, bounds, radius);
-            Rendering.DrawRoundedRectangle(graphics, palette.CardStroke, bounds, radius, Math.Max(1f, scale));
+            Rendering.FillRoundedRectangle(graphics, this.CardFill, bounds, radius);
+            Rendering.DrawRoundedRectangle(graphics, this.colors.Border.Resolve(ColorStates.ForSurface(this.Enabled), palette.CardStroke), bounds, radius, Math.Max(1f, scale));
 
             this.PaintHeader(graphics);
             base.OnPaint(e);
@@ -270,7 +335,7 @@ namespace LightWinUI3
                 return;
 
             Rectangle headerRect = new Rectangle(this.Padding.Left, this.Padding.Top, this.Width - this.Padding.Horizontal, this.HeaderHeight);
-            Rendering.DrawText(graphics, this.header, Typography.GetFont(this.headerStyle), headerRect, this.Enabled ? Theme.Palette.TextPrimary : Theme.Palette.TextDisabled, this.SurfaceColor, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            Rendering.DrawText(graphics, this.header, Typography.GetFont(this.headerStyle), headerRect, this.CardText, this.SurfaceColor, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         }
     }
 
@@ -315,11 +380,26 @@ namespace LightWinUI3
         public event EventHandler ExpandedChanged;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public new ExpanderColors Colors
+        {
+            get { return (ExpanderColors)base.Colors; }
+        }
+
+
         public LightExpander()
         {
             this.HeaderStyle = TextStyle.Body;
             this.Header = "Expander";
             this.Cursor = Cursors.Default;
+        }
+
+
+        protected override CardColors CreateColors()
+        {
+            return new ExpanderColors();
         }
 
 
@@ -410,12 +490,15 @@ namespace LightWinUI3
             float scale = this.ScaleFactor;
             Rectangle header = this.HeaderBounds;
 
+            ExpanderColors colors = this.Colors;
+            ColorState surfaceState = ColorStates.ForSurface(this.Enabled);
             Color fill = this.isHeaderPressed ? palette.SubtleFillTertiary : this.isHeaderHot ? palette.SubtleFillSecondary : Color.Transparent;
+            fill = colors.HeaderFill.Resolve(ColorStates.ForButton(this.Enabled, this.isHeaderPressed, this.isHeaderHot), fill);
             Rendering.FillRoundedRectangle(graphics, fill, new RectangleF(header.X, header.Y, header.Width, header.Height), Rendering.OverlayCornerRadius * scale);
 
             if (this.isExpanded)
             {
-                using (Pen pen = new Pen(palette.CardStroke, Math.Max(1f, scale)))
+                using (Pen pen = new Pen(colors.Divider.Resolve(surfaceState, palette.CardStroke), Math.Max(1f, scale)))
                 {
                     graphics.DrawLine(pen, 0, header.Bottom, this.Width, header.Bottom);
                 }
@@ -423,10 +506,10 @@ namespace LightWinUI3
 
             Color background = Rendering.Compose(fill, this.SurfaceColor);
             Rectangle textRect = new Rectangle(this.Padding.Left, 0, this.Width - this.Padding.Horizontal - (int)(32 * scale), header.Height);
-            Rendering.DrawText(graphics, this.Header, Typography.GetFont(this.HeaderStyle), textRect, this.Enabled ? palette.TextPrimary : palette.TextDisabled, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            Rendering.DrawText(graphics, this.Header, Typography.GetFont(this.HeaderStyle), textRect, this.CardText, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
             PointF center = new PointF(this.Width - 24f * scale, header.Height / 2f);
-            Rendering.DrawChevron(graphics, center, 10f * scale, this.isExpanded ? ChevronDirection.Up : ChevronDirection.Down, Rendering.Compose(palette.TextSecondary, background), 1.2f * scale);
+            Rendering.DrawChevron(graphics, center, 10f * scale, this.isExpanded ? ChevronDirection.Up : ChevronDirection.Down, Rendering.Compose(colors.Glyph.Resolve(surfaceState, palette.TextSecondary), background), 1.2f * scale);
         }
     }
 
@@ -455,6 +538,7 @@ namespace LightWinUI3
     {
         private TextStyle textStyle = TextStyle.Inherit;
         private TextLevel textLevel = TextLevel.Primary;
+        private readonly LabelColors colors = new LabelColors();
 
 
         [Category("Appearance")]
@@ -486,12 +570,28 @@ namespace LightWinUI3
         }
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public LabelColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightLabel()
         {
             SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer, true);
             this.BackColor = Color.Transparent;
             this.AutoSize = true;
             Theme.Changed += Theme_Changed;
+            this.colors.Changed += Colors_Changed;
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.Invalidate();
         }
 
 
@@ -538,6 +638,12 @@ namespace LightWinUI3
 
 
         private Color GetTextColor()
+        {
+            return this.colors.Text.Resolve(ColorStates.ForSurface(this.Enabled), this.GetThemeTextColor());
+        }
+
+
+        private Color GetThemeTextColor()
         {
             Palette palette = Theme.Palette;
 
@@ -617,6 +723,7 @@ namespace LightWinUI3
         private bool isClosable = true;
         private bool isCloseHot = false;
         private bool isClosePressed = false;
+        private readonly InfoBarColors colors = new InfoBarColors();
 
 
         [Category("Appearance")]
@@ -680,10 +787,20 @@ namespace LightWinUI3
         public event EventHandler Closed;
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public InfoBarColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightInfoBar()
         {
             SetStyle(ControlStyles.Selectable, false);
             this.TabStop = false;
+            this.colors.Changed += Colors_Changed;
         }
 
 
@@ -782,8 +899,13 @@ namespace LightWinUI3
                     break;
             }
 
+            ColorState colorState = ColorStates.ForSurface(this.Enabled);
+            Color text = this.colors.Text.Resolve(colorState, palette.TextPrimary);
+            background = this.colors.Fill.Resolve(colorState, background);
+            iconColor = this.colors.Icon.Resolve(colorState, iconColor);
+
             Rendering.FillRoundedRectangle(graphics, background, bounds, radius);
-            Rendering.DrawRoundedRectangle(graphics, palette.CardStroke, bounds, radius, Math.Max(1f, this.ScaleFactor));
+            Rendering.DrawRoundedRectangle(graphics, this.colors.Border.Resolve(colorState, palette.CardStroke), bounds, radius, Math.Max(1f, this.ScaleFactor));
 
             Color surface = Rendering.Compose(background, this.SurfaceColor);
             PointF iconCenter = new PointF(this.Dip(24f), this.Height / 2f);
@@ -799,12 +921,12 @@ namespace LightWinUI3
             if (this.title.Length > 0)
             {
                 Size titleSize = Rendering.MeasureText(this.title, titleFont);
-                Rendering.DrawText(graphics, this.title, titleFont, new Rectangle(x, 0, Math.Max(0, right - x), this.Height), palette.TextPrimary, surface, flags);
+                Rendering.DrawText(graphics, this.title, titleFont, new Rectangle(x, 0, Math.Max(0, right - x), this.Height), text, surface, flags);
                 x += titleSize.Width + this.DipInt(12);
             }
 
             if (x < right)
-                Rendering.DrawText(graphics, this.message, this.Font, new Rectangle(x, 0, right - x, this.Height), palette.TextPrimary, surface, flags);
+                Rendering.DrawText(graphics, this.message, this.Font, new Rectangle(x, 0, right - x, this.Height), text, surface, flags);
 
             if (this.isClosable)
             {
@@ -813,7 +935,7 @@ namespace LightWinUI3
                 Rendering.FillRoundedRectangle(graphics, closeFill, close, radius);
 
                 PointF center = new PointF(close.X + close.Width / 2f, close.Y + close.Height / 2f);
-                Rendering.DrawCross(graphics, center, this.Dip(8f), Rendering.Compose(palette.TextPrimary, Rendering.Compose(closeFill, surface)), this.Dip(1.2f));
+                Rendering.DrawCross(graphics, center, this.Dip(8f), Rendering.Compose(text, Rendering.Compose(closeFill, surface)), this.Dip(1.2f));
             }
         }
 

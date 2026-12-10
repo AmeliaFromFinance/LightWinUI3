@@ -282,17 +282,42 @@ namespace LightWinUI3
 
 
 
+        /* The parts of the optional colors the box paints, each kind of box hands over its own. */
+        protected abstract InputStateColors FillColors { get; }
+
+
+        protected abstract InputStateColors BorderColors { get; }
+
+
+        protected abstract InputStateColors TextColors { get; }
+
+
+        protected ColorState GetInputColorState()
+        {
+            return ColorStates.ForInput(this.Enabled, this.IsInputFocused, this.CurrentState == VisualState.PointerOver);
+        }
+
+
+        protected void InputColors_Changed(object sender, EventArgs e)
+        {
+            this.UpdateInnerColors();
+            this.Invalidate();
+        }
+
+
         protected Color GetFillColor()
         {
             Palette palette = this.Palette;
+            Color fill;
 
             if (this.Enabled == false)
-                return palette.ControlFillDisabled;
+                fill = palette.ControlFillDisabled;
+            else if (this.IsInputFocused)
+                fill = palette.ControlFillInputActive;
+            else
+                fill = this.CurrentState == VisualState.PointerOver ? palette.ControlFillSecondary : palette.ControlFillDefault;
 
-            if (this.IsInputFocused)
-                return palette.ControlFillInputActive;
-
-            return this.CurrentState == VisualState.PointerOver ? palette.ControlFillSecondary : palette.ControlFillDefault;
+            return this.FillColors.Resolve(this.GetInputColorState(), fill);
         }
 
 
@@ -307,7 +332,7 @@ namespace LightWinUI3
                 this.innerBox.BackColor = background;
             }
 
-            this.innerBox.ForeColor = Rendering.Compose(this.Enabled ? palette.TextPrimary : palette.TextDisabled, background);
+            this.innerBox.ForeColor = Rendering.Compose(this.TextColors.Resolve(this.GetInputColorState(), this.Enabled ? palette.TextPrimary : palette.TextDisabled), background);
 
             if (this.Enabled == false && this.innerBox.Focused && this.Parent != null)
                 this.Parent.SelectNextControl(this, true, true, true, true);
@@ -358,13 +383,16 @@ namespace LightWinUI3
             float radius = this.Dip(Rendering.ControlCornerRadius);
             bool isFocused = this.IsInputFocused && this.Enabled;
 
+            /* A border color replaces the outline and the line along the bottom. */
+            Color border = this.BorderColors.GetColor(this.GetInputColorState());
+
             Rendering.FillRoundedRectangle(graphics, this.GetFillColor(), bounds, radius);
-            Rendering.DrawRoundedRectangle(graphics, palette.ControlStrokeDefault, bounds, radius, Math.Max(1f, this.ScaleFactor));
+            Rendering.DrawRoundedRectangle(graphics, border.IsEmpty ? palette.ControlStrokeDefault : border, bounds, radius, Math.Max(1f, this.ScaleFactor));
 
             if (isFocused)
-                Rendering.DrawBottomEdge(graphics, palette.AccentDefault, bounds, radius, this.Dip(2f));
+                Rendering.DrawBottomEdge(graphics, border.IsEmpty ? palette.AccentDefault : border, bounds, radius, this.Dip(2f));
             else if (this.Enabled)
-                Rendering.DrawBottomEdge(graphics, palette.ControlStrongStrokeDefault, bounds, radius, Math.Max(1f, this.ScaleFactor));
+                Rendering.DrawBottomEdge(graphics, border.IsEmpty ? palette.ControlStrongStrokeDefault : border, bounds, radius, Math.Max(1f, this.ScaleFactor));
 
             this.PaintAdornments(graphics);
         }
@@ -385,10 +413,39 @@ namespace LightWinUI3
     public class LightTextBox : LightInputHost
     {
         private string placeholderText = "";
+        private readonly InputColors colors = new InputColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public InputColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
+        protected override InputStateColors FillColors
+        {
+            get { return this.colors.Fill; }
+        }
+
+
+        protected override InputStateColors BorderColors
+        {
+            get { return this.colors.Border; }
+        }
+
+
+        protected override InputStateColors TextColors
+        {
+            get { return this.colors.Text; }
+        }
 
 
         public LightTextBox() : base(new TextBox())
         {
+            this.colors.Changed += InputColors_Changed;
             this.InnerBox.HandleCreated += TextBox_HandleCreated;
         }
 
@@ -545,8 +602,39 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(RichTextBox))]
     public class LightRichTextBox : LightInputHost
     {
+        private readonly InputColors colors = new InputColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public InputColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
+        protected override InputStateColors FillColors
+        {
+            get { return this.colors.Fill; }
+        }
+
+
+        protected override InputStateColors BorderColors
+        {
+            get { return this.colors.Border; }
+        }
+
+
+        protected override InputStateColors TextColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         public LightRichTextBox() : base(new RichTextBox())
         {
+            this.colors.Changed += InputColors_Changed;
             this.RichTextBox.Multiline = true;
             this.Size = new Size(240, 120);
         }
@@ -620,8 +708,39 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(MaskedTextBox))]
     public class LightMaskedTextBox : LightInputHost
     {
+        private readonly InputColors colors = new InputColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public InputColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
+        protected override InputStateColors FillColors
+        {
+            get { return this.colors.Fill; }
+        }
+
+
+        protected override InputStateColors BorderColors
+        {
+            get { return this.colors.Border; }
+        }
+
+
+        protected override InputStateColors TextColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         public LightMaskedTextBox() : base(new MaskedTextBox())
         {
+            this.colors.Changed += InputColors_Changed;
         }
 
 
@@ -710,10 +829,39 @@ namespace LightWinUI3
         private SpinPart hotPart = SpinPart.None;
         private SpinPart pressedPart = SpinPart.None;
         private readonly Timer repeatTimer = new Timer();
+        private readonly NumberBoxColors colors = new NumberBoxColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public NumberBoxColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
+        protected override InputStateColors FillColors
+        {
+            get { return this.colors.Fill; }
+        }
+
+
+        protected override InputStateColors BorderColors
+        {
+            get { return this.colors.Border; }
+        }
+
+
+        protected override InputStateColors TextColors
+        {
+            get { return this.colors.Text; }
+        }
 
 
         public LightNumberBox() : base(new TextBox())
         {
+            this.colors.Changed += InputColors_Changed;
             this.repeatTimer.Tick += RepeatTimer_Tick;
             this.InnerBox.LostFocus += InnerBox_LostFocus;
             this.InnerBox.KeyDown += NumberBox_KeyDown;
@@ -1036,7 +1184,7 @@ namespace LightWinUI3
             Rendering.FillRoundedRectangle(graphics, fill, bounds, this.Dip(Rendering.ControlCornerRadius));
 
             Color background = Rendering.Compose(this.GetFillColor(), this.SurfaceColor);
-            Color glyph = Rendering.Compose(this.Enabled ? (isPressed ? palette.TextTertiary : palette.TextSecondary) : palette.TextDisabled, background);
+            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(this.GetInputColorState(), this.Enabled ? (isPressed ? palette.TextTertiary : palette.TextSecondary) : palette.TextDisabled), background);
             PointF center = new PointF(bounds.X + bounds.Width / 2f, bounds.Y + bounds.Height / 2f);
             Rendering.DrawChevron(graphics, center, this.Dip(10f), direction, glyph, this.Dip(1.2f));
         }

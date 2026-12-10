@@ -223,6 +223,34 @@ namespace LightWinUI3
         }
 
 
+        /* The dark theme on pure black, for OLED screens: backgrounds turn black and the edges of layered surfaces get a little brighter to stay visible. */
+        public static Palette CreateBlack(Color? accent)
+        {
+            Palette palette = CreateDark(accent);
+
+            palette.ControlFillInputActive = Argb(0xFF000000);
+            palette.ControlSolidFill = Argb(0xFF2E2E2E);
+
+            palette.SolidBackgroundBase = Argb(0xFF000000);
+            palette.SolidBackgroundSecondary = Argb(0xFF000000);
+            palette.SolidBackgroundTertiary = Argb(0xFF0F0F0F);
+            palette.LayerFill = Argb(0x4C1C1C1C);
+            palette.CardBackground = Argb(0x0AFFFFFF);
+            palette.CardBackgroundSecondary = Argb(0x05FFFFFF);
+            palette.CardStroke = Argb(0x17FFFFFF);
+            palette.DividerStroke = Argb(0x17FFFFFF);
+
+            palette.FlyoutBackground = Argb(0xFF121212);
+            palette.FlyoutStroke = Argb(0xFF2A2A2A);
+
+            palette.CriticalBackground = Argb(0xFF2E1615);
+            palette.SuccessBackground = Argb(0xFF1D2410);
+            palette.CautionBackground = Argb(0xFF2B210E);
+
+            return palette;
+        }
+
+
         public static Palette CreateLight(Color? accent)
         {
             Palette palette = new Palette();

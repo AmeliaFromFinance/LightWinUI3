@@ -30,6 +30,7 @@ namespace LightWinUI3
         private ButtonStyle style = ButtonStyle.Standard;
         private Image image = null;
         private bool isDefault = false;
+        private readonly ButtonColors colors = new ButtonColors();
 
 
         [Category("Appearance")]
@@ -60,6 +61,15 @@ namespace LightWinUI3
         }
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ButtonColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         [Category("Behavior")]
         [Description("The result the button gives its dialog when clicked.")]
         [DefaultValue(DialogResult.None)]
@@ -75,6 +85,7 @@ namespace LightWinUI3
             SetStyle(ControlStyles.StandardClick | ControlStyles.Selectable, true);
             SetStyle(ControlStyles.StandardDoubleClick, false);
             this.Size = new Size(120, 32);
+            this.colors.Changed += Colors_Changed;
         }
 
 
@@ -185,6 +196,7 @@ namespace LightWinUI3
             Color borderBottom;
             Color text;
             GetColors(palette, this.style, state, isEnabled, out fill, out borderTop, out borderBottom, out text);
+            ApplyColors(this.colors.Fill, this.colors.Border, this.colors.Text, this.GetColorState(false), ref fill, ref borderTop, ref borderBottom, ref text);
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
             Rendering.DrawElevationBorder(graphics, bounds, radius, borderTop, borderBottom, this.ScaleFactor);
@@ -215,6 +227,21 @@ namespace LightWinUI3
 
             if (this.IsFocusVisible)
                 Rendering.DrawFocusVisual(graphics, bounds, radius, this.ScaleFactor);
+        }
+
+
+        /* Puts the optional colors over the theme's, a border color replaces both edges of the raised border. */
+        internal static void ApplyColors(StateColors fillColors, StateColors borderColors, StateColors textColors, ColorState colorState, ref Color fill, ref Color borderTop, ref Color borderBottom, ref Color text)
+        {
+            fill = fillColors.Resolve(colorState, fill);
+            text = textColors.Resolve(colorState, text);
+
+            Color border = borderColors.GetColor(colorState);
+            if (border.IsEmpty)
+                return;
+
+            borderTop = border;
+            borderBottom = border;
         }
 
 
@@ -255,16 +282,29 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(LinkLabel))]
     public class LightHyperlinkButton : LightControl
     {
+        private readonly HyperlinkButtonColors colors = new HyperlinkButtonColors();
+
+
         [Category("Behavior")]
         [Description("A web address or file opened when the link is clicked, leave empty to only raise Click.")]
         [DefaultValue("")]
         public string NavigateUri { get; set; } = "";
 
 
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public HyperlinkButtonColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightHyperlinkButton()
         {
             SetStyle(ControlStyles.StandardClick | ControlStyles.Selectable, true);
             this.Cursor = Cursors.Hand;
+            this.colors.Changed += Colors_Changed;
         }
 
 
@@ -324,6 +364,10 @@ namespace LightWinUI3
 
             Color fill = this.Enabled == false ? Color.Transparent : state == VisualState.Pressed ? palette.SubtleFillTertiary : state == VisualState.PointerOver ? palette.SubtleFillSecondary : Color.Transparent;
             Color text = this.Enabled == false ? palette.TextDisabled : state == VisualState.Pressed ? palette.AccentTextTertiary : state == VisualState.PointerOver ? palette.AccentTextSecondary : palette.AccentTextPrimary;
+
+            ColorState colorState = this.GetColorState(false);
+            fill = this.colors.Fill.Resolve(colorState, fill);
+            text = this.colors.Text.Resolve(colorState, text);
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
             Rendering.DrawText(graphics, this.Text, this.Font, Rectangle.Round(bounds), text, Rendering.Compose(fill, this.SurfaceColor), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);

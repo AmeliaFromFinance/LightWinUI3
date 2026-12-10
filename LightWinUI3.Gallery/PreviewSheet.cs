@@ -112,6 +112,33 @@ namespace LightWinUI3.Gallery
         }
 
 
+        private static Control CreatePurpleButton()
+        {
+            LightButton button = new LightButton();
+            button.Text = "Purple";
+            button.Size = new Size(120, 32);
+            button.Colors.Fill.Default = Color.FromArgb(0x7A, 0x3E, 0xDB);
+            button.Colors.Fill.Hovered = Color.FromArgb(0x8E, 0x55, 0xE6);
+            button.Colors.Fill.Pressed = Color.FromArgb(0x65, 0x2F, 0xC0);
+            button.Colors.Fill.Disabled = Color.FromArgb(0x40, 0x7A, 0x3E, 0xDB);
+            button.Colors.Border.Default = Color.FromArgb(0x65, 0x2F, 0xC0);
+            button.Colors.Text.Default = Color.White;
+            button.Colors.Text.Hovered = Color.White;
+            button.Colors.Text.Pressed = Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF);
+            return button;
+        }
+
+
+        private static void ColorToggle(LightToggleBase toggle)
+        {
+            toggle.Colors.Fill.CheckedDefault = Color.FromArgb(0xC4, 0x2B, 0x1C);
+            toggle.Colors.Fill.CheckedHovered = Color.FromArgb(0xD6, 0x3F, 0x30);
+            toggle.Colors.Fill.CheckedPressed = Color.FromArgb(0xA8, 0x20, 0x14);
+            toggle.Colors.Glyph.CheckedDefault = Color.White;
+            toggle.Colors.Glyph.CheckedHovered = Color.White;
+        }
+
+
 
 
 
@@ -418,6 +445,18 @@ namespace LightWinUI3.Gallery
             }));
 
             rows.Add(new PreviewRow("Menus", "Tool tip", new Size(380, 80), "Shown", owner => LightToolTip.RenderPreview(owner, "Renders every control in every state.")));
+
+
+            /* Custom colors: the same controls with some of their state colors replaced, the rest still follows the theme. */
+            rows.Add(new PreviewRow("Custom colors", "Button, purple", small, CreatePurpleButton, interactiveStates));
+            rows.Add(new PreviewRow("Custom colors", "Check box, red when checked", small, () => With(new LightCheckBox { Text = "Checked", Checked = true, Size = new Size(150, 32) }, toggle => ColorToggle(toggle)), interactiveStates));
+            rows.Add(new PreviewRow("Custom colors", "Toggle switch, red when on", small, () => With(new LightToggleSwitch { IsOn = true, Size = new Size(150, 32) }, toggle => ColorToggle(toggle)), interactiveStates));
+            rows.Add(new PreviewRow("Custom colors", "Text box, green border", wide, () => With(new LightTextBox { Text = "Typed text", Size = new Size(240, 32) }, box =>
+            {
+                box.Colors.Border.Default = Color.FromArgb(0x2E, 0x8B, 0x2E);
+                box.Colors.Border.Hovered = Color.FromArgb(0x3F, 0xA9, 0x3F);
+                box.Colors.Border.Focused = Color.FromArgb(0x6C, 0xCB, 0x5F);
+            }), interactiveStates));
 
             return rows;
         }

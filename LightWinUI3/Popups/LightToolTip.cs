@@ -19,6 +19,26 @@ namespace LightWinUI3
         public string TipText { get; set; } = "";
 
 
+        /* The optional colors of the tip, those of the LightToolTip that shows it. Null keeps the theme's. */
+        public ToolTipColors Colors { get; set; } = null;
+
+
+        protected override Color BackgroundColor
+        {
+            get
+            {
+                Color theme = base.BackgroundColor;
+                return this.Colors == null ? theme : Rendering.Compose(this.Colors.Fill.Resolve(ColorState.Default, theme), theme);
+            }
+        }
+
+
+        protected override Color BorderColor
+        {
+            get { return this.Colors == null ? base.BorderColor : this.Colors.Border.Resolve(ColorState.Default, base.BorderColor); }
+        }
+
+
         protected override bool IsLightDismiss
         {
             get { return false; }
@@ -59,7 +79,8 @@ namespace LightWinUI3
         protected override void PaintContent(Graphics graphics, Rectangle bounds)
         {
             Rectangle textRect = new Rectangle(this.DipInt(9f), this.DipInt(6f), bounds.Width - this.DipInt(18f), bounds.Height - this.DipInt(12f));
-            Rendering.DrawText(graphics, this.TipText, Typography.Body, textRect, Theme.Palette.TextPrimary, this.BackgroundColor, TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+            Color text = this.Colors == null ? Theme.Palette.TextPrimary : this.Colors.Text.Resolve(ColorState.Default, Theme.Palette.TextPrimary);
+            Rendering.DrawText(graphics, this.TipText, Typography.Body, textRect, text, this.BackgroundColor, TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
         }
     }
 
@@ -82,6 +103,7 @@ namespace LightWinUI3
         private readonly Timer hideTimer = new Timer();
         private LightToolTipPopup popup = null;
         private Control pendingControl = null;
+        private readonly ToolTipColors colors = new ToolTipColors();
 
 
         [Category("Behavior")]
@@ -99,6 +121,15 @@ namespace LightWinUI3
         [Category("Behavior")]
         [DefaultValue(true)]
         public bool Active { get; set; } = true;
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ToolTipColors Colors
+        {
+            get { return this.colors; }
+        }
 
 
         public LightToolTip()
@@ -234,6 +265,8 @@ namespace LightWinUI3
             if (this.popup == null)
                 this.popup = new LightToolTipPopup();
 
+            this.popup.Colors = this.colors;
+
             this.popup.TipText = this.GetToolTip(control);
 
             /* Below the pointer, like the native tool tip. */
@@ -254,9 +287,16 @@ namespace LightWinUI3
         /* The tip as it would appear on screen, for previews. */
         public static Bitmap RenderPreview(Control owner, string text)
         {
+            return RenderPreview(owner, text, null);
+        }
+
+
+        public static Bitmap RenderPreview(Control owner, string text, ToolTipColors colors)
+        {
             using (LightToolTipPopup preview = new LightToolTipPopup())
             {
                 preview.TipText = text;
+                preview.Colors = colors;
                 return preview.RenderPreview(owner);
             }
         }

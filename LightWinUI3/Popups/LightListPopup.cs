@@ -35,6 +35,26 @@ namespace LightWinUI3
         public bool IsTextInput { get; set; } = false;
 
 
+        /* The optional colors of the list, the DropDown colors of the combo box that opens it. Null keeps the theme's. */
+        public DropDownColors Colors { get; set; } = null;
+
+
+        protected override Color BackgroundColor
+        {
+            get
+            {
+                Color theme = base.BackgroundColor;
+                return this.Colors == null ? theme : Rendering.Compose(this.Colors.Fill.Resolve(ColorState.Default, theme), theme);
+            }
+        }
+
+
+        protected override Color BorderColor
+        {
+            get { return this.Colors == null ? base.BorderColor : this.Colors.Border.Resolve(ColorState.Default, base.BorderColor); }
+        }
+
+
         public IList<object> Items
         {
             get { return this.items; }
@@ -264,14 +284,17 @@ namespace LightWinUI3
                 bool isHot = index == this.hotIndex;
                 bool isPressed = index == this.pressedIndex;
 
-                Color fill = Glyphs.GetItemFill(isSelected, isHot, isPressed, true);
+                ItemStateColors itemFill = this.Colors != null ? this.Colors.ItemFill : null;
+                ItemStateColors itemText = this.Colors != null ? this.Colors.ItemText : null;
+                Color fill = Glyphs.GetItemFill(isSelected, isHot, isPressed, true, itemFill);
                 Rendering.FillRoundedRectangle(graphics, fill, item, Rendering.ControlCornerRadius * scale);
 
                 if (isSelected)
-                    Glyphs.DrawSelectionIndicator(graphics, item, true, scale);
+                    Glyphs.DrawSelectionIndicator(graphics, item, true, scale, this.Colors != null ? this.Colors.Indicator : null);
 
                 Rectangle textRect = new Rectangle((int)(item.X + 12f * scale), itemBounds.Y, (int)(item.Width - 20f * scale), itemBounds.Height);
-                Rendering.DrawText(graphics, Convert.ToString(this.items[index]), this.EffectiveFont, textRect, palette.TextPrimary, Rendering.Compose(fill, surface), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                Color text = Glyphs.GetItemText(palette.TextPrimary, isSelected, isHot, isPressed, true, itemText);
+                Rendering.DrawText(graphics, Convert.ToString(this.items[index]), this.EffectiveFont, textRect, text, Rendering.Compose(fill, surface), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             }
 
             /* A thin scroll indicator when not every item fits. */

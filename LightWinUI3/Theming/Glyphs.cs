@@ -61,6 +61,38 @@ namespace LightWinUI3
         }
 
 
+        /* An item background with the optional item colors over it, null colors keep the theme's. */
+        public static Color GetItemFill(bool isSelected, bool isHot, bool isPressed, bool isEnabled, ItemStateColors colors)
+        {
+            Color fill = GetItemFill(isSelected, isHot, isPressed, isEnabled);
+            return colors == null ? fill : colors.Resolve(ColorStates.ForItem(isEnabled, isSelected, isPressed, isHot), fill);
+        }
+
+
+        /* An item text color with the optional item colors over it, null colors keep the theme's. */
+        public static Color GetItemText(Color themeColor, bool isSelected, bool isHot, bool isPressed, bool isEnabled, ItemStateColors colors)
+        {
+            return colors == null ? themeColor : colors.Resolve(ColorStates.ForItem(isEnabled, isSelected, isPressed, isHot), themeColor);
+        }
+
+
+        public static void DrawSelectionIndicator(Graphics graphics, RectangleF item, bool isEnabled, float scale, SurfaceStateColors colors)
+        {
+            if (colors == null || colors.IsEmpty)
+            {
+                DrawSelectionIndicator(graphics, item, isEnabled, scale);
+                return;
+            }
+
+            Palette palette = Theme.Palette;
+            float height = Math.Min(16f * scale, item.Height - 4f * scale);
+            RectangleF pill = new RectangleF(item.X, item.Y + (item.Height - height) / 2f, 3f * scale, height);
+            Color color = colors.Resolve(ColorStates.ForSurface(isEnabled), isEnabled ? palette.AccentDefault : palette.AccentDisabled);
+
+            Rendering.FillRoundedRectangle(graphics, color, pill, 1.5f * scale);
+        }
+
+
         /* Item backgrounds of lists, trees and menus. */
         public static Color GetItemFill(bool isSelected, bool isHot, bool isPressed, bool isEnabled)
         {

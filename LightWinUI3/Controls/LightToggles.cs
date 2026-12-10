@@ -14,11 +14,28 @@ namespace LightWinUI3
     [ToolboxItem(false)]
     public abstract class LightToggleBase : LightControl
     {
+        private readonly ToggleColors colors = new ToggleColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public ToggleColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         protected LightToggleBase()
         {
             SetStyle(ControlStyles.StandardClick | ControlStyles.Selectable, true);
             SetStyle(ControlStyles.StandardDoubleClick, false);
+            this.colors.Changed += Colors_Changed;
         }
+
+
+        /* Whether the control is checked or on, it picks between the normal and the Checked colors. */
+        protected abstract bool IsToggledOn { get; }
 
 
         protected override Size DefaultSize
@@ -94,7 +111,7 @@ namespace LightWinUI3
             Palette palette = this.Palette;
             int x = (int)Math.Ceiling(this.Dip(this.GlyphWidth + 8f));
             Rectangle textRect = new Rectangle(x, 0, Math.Max(0, this.Width - x), this.Height);
-            Color text = this.Enabled ? palette.TextPrimary : palette.TextDisabled;
+            Color text = this.colors.Text.Resolve(this.GetColorState(this.IsToggledOn), this.Enabled ? palette.TextPrimary : palette.TextDisabled);
 
             Rendering.DrawText(graphics, this.DisplayText, this.Font, textRect, text, this.SurfaceColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
@@ -108,16 +125,21 @@ namespace LightWinUI3
         {
             Palette palette = this.Palette;
             VisualState state = this.CurrentState;
+            ColorState colorState = this.GetColorState(false);
 
             if (this.Enabled == false)
             {
                 fill = palette.ControlAltFillDisabled;
                 border = palette.ControlStrongStrokeDisabled;
-                return;
+            }
+            else
+            {
+                fill = state == VisualState.Pressed ? palette.ControlAltFillQuarternary : state == VisualState.PointerOver ? palette.ControlAltFillTertiary : palette.ControlAltFillSecondary;
+                border = state == VisualState.Pressed ? palette.ControlStrongStrokeDisabled : palette.ControlStrongStrokeDefault;
             }
 
-            fill = state == VisualState.Pressed ? palette.ControlAltFillQuarternary : state == VisualState.PointerOver ? palette.ControlAltFillTertiary : palette.ControlAltFillSecondary;
-            border = state == VisualState.Pressed ? palette.ControlStrongStrokeDisabled : palette.ControlStrongStrokeDefault;
+            fill = this.colors.Fill.Resolve(colorState, fill);
+            border = this.colors.Border.Resolve(colorState, border);
         }
 
 
@@ -125,22 +147,31 @@ namespace LightWinUI3
         {
             Palette palette = this.Palette;
             VisualState state = this.CurrentState;
+            Color fill = this.Enabled == false ? palette.AccentDisabled : state == VisualState.Pressed ? palette.AccentTertiary : state == VisualState.PointerOver ? palette.AccentSecondary : palette.AccentDefault;
 
-            if (this.Enabled == false)
-                return palette.AccentDisabled;
+            return this.colors.Fill.Resolve(this.GetColorState(true), fill);
+        }
 
-            return state == VisualState.Pressed ? palette.AccentTertiary : state == VisualState.PointerOver ? palette.AccentSecondary : palette.AccentDefault;
+
+        /* The theme draws no outline around checked glyphs, Color.Empty unless one is set. */
+        protected Color GetCheckedBorder()
+        {
+            return this.colors.Border.GetColor(this.GetColorState(true));
+        }
+
+
+        protected Color GetUncheckedGlyph(Color themeColor)
+        {
+            return this.colors.Glyph.Resolve(this.GetColorState(false), themeColor);
         }
 
 
         protected Color GetOnAccentGlyph()
         {
             Palette palette = this.Palette;
+            Color glyph = this.Enabled == false ? palette.TextOnAccentDisabled : this.CurrentState == VisualState.Pressed ? palette.TextOnAccentSecondary : palette.TextOnAccentPrimary;
 
-            if (this.Enabled == false)
-                return palette.TextOnAccentDisabled;
-
-            return this.CurrentState == VisualState.Pressed ? palette.TextOnAccentSecondary : palette.TextOnAccentPrimary;
+            return this.colors.Glyph.Resolve(this.GetColorState(true), glyph);
         }
     }
 
@@ -226,6 +257,12 @@ namespace LightWinUI3
         }
 
 
+        protected override bool IsToggledOn
+        {
+            get { return this.checkState != CheckState.Unchecked; }
+        }
+
+
         protected override void Toggle()
         {
             if (this.checkState == CheckState.Unchecked)
@@ -265,6 +302,10 @@ namespace LightWinUI3
             }
 
             Rendering.FillRoundedRectangle(graphics, this.GetAccentFill(), box, radius);
+
+            Color checkedBorder = this.GetCheckedBorder();
+            if (checkedBorder.IsEmpty == false)
+                Rendering.DrawRoundedRectangle(graphics, checkedBorder, box, radius, Math.Max(1f, this.ScaleFactor));
 
             Color glyph = Rendering.Compose(this.GetOnAccentGlyph(), Rendering.Compose(this.GetAccentFill(), this.SurfaceColor));
             float strokeWidth = this.Dip(1.5f);
@@ -353,6 +394,12 @@ namespace LightWinUI3
         }
 
 
+        protected override bool IsToggledOn
+        {
+            get { return this.isChecked; }
+        }
+
+
         protected override void Toggle()
         {
             this.Checked = true;
@@ -378,12 +425,16 @@ namespace LightWinUI3
                 Rendering.DrawCircle(graphics, border, center, size / 2f, Math.Max(1f, this.ScaleFactor));
 
                 if (state == VisualState.Pressed && this.Enabled)
-                    Rendering.FillCircle(graphics, Rendering.Compose(this.Palette.TextOnAccentPrimary, this.SurfaceColor), center, this.Dip(5f));
+                    Rendering.FillCircle(graphics, Rendering.Compose(this.GetUncheckedGlyph(this.Palette.TextOnAccentPrimary), this.SurfaceColor), center, this.Dip(5f));
             }
             else
             {
                 Color fill = this.GetAccentFill();
                 Rendering.FillCircle(graphics, fill, center, size / 2f);
+
+                Color checkedBorder = this.GetCheckedBorder();
+                if (checkedBorder.IsEmpty == false)
+                    Rendering.DrawCircle(graphics, checkedBorder, center, size / 2f, Math.Max(1f, this.ScaleFactor));
 
                 float dot = this.Enabled == false ? 6f : state == VisualState.Pressed ? 5f : state == VisualState.PointerOver ? 7f : 6f;
                 Color glyph = Rendering.Compose(this.GetOnAccentGlyph(), Rendering.Compose(fill, this.SurfaceColor));
@@ -472,6 +523,12 @@ namespace LightWinUI3
         }
 
 
+        protected override bool IsToggledOn
+        {
+            get { return this.isOn; }
+        }
+
+
         protected override void Toggle()
         {
             this.IsOn = !this.isOn;
@@ -502,6 +559,10 @@ namespace LightWinUI3
             if (progress < 1f)
                 Rendering.DrawRoundedRectangle(graphics, Color.FromArgb((int)(offBorder.A * (1f - progress)), offBorder), track, height / 2f, Math.Max(1f, this.ScaleFactor));
 
+            Color onBorder = this.GetCheckedBorder();
+            if (onBorder.IsEmpty == false && progress > 0f)
+                Rendering.DrawRoundedRectangle(graphics, Color.FromArgb((int)(onBorder.A * progress), onBorder), track, height / 2f, Math.Max(1f, this.ScaleFactor));
+
             /* The knob grows on hover and stretches while pressed. */
             float knobHeight = this.Dip(this.Enabled == false ? 12f : state == VisualState.Rest ? 12f : 14f);
             float knobWidth = this.Enabled && state == VisualState.Pressed ? this.Dip(17f) : knobHeight;
@@ -509,7 +570,7 @@ namespace LightWinUI3
             float left = track.X + margin + (track.Width - margin * 2f - knobWidth) * progress;
             RectangleF knob = new RectangleF(left, track.Y + (height - knobHeight) / 2f, knobWidth, knobHeight);
 
-            Color offKnob = this.Enabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled;
+            Color offKnob = this.GetUncheckedGlyph(this.Enabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled);
             Color knobColor = Rendering.BlendColors(Rendering.Compose(offKnob, fill), Rendering.Compose(this.GetOnAccentGlyph(), fill), progress);
             Rendering.FillRoundedRectangle(graphics, knobColor, knob, knobHeight / 2f);
 

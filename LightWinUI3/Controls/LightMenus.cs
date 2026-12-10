@@ -13,6 +13,16 @@ namespace LightWinUI3
     /* Paints menus, tool bars, status bars and context menus in the WinUI look. */
     public class LightToolStripRenderer : ToolStripRenderer
     {
+        /* The optional colors of the strip using this renderer, its menus share them. Null keeps the theme's. */
+        public MenuColors Colors { get; set; } = null;
+
+
+        private static ColorState SurfaceState(ToolStrip toolStrip)
+        {
+            return ColorStates.ForSurface(toolStrip == null || toolStrip.Enabled);
+        }
+
+
         private static float ScaleOf(ToolStrip toolStrip)
         {
             return toolStrip == null ? 1f : toolStrip.DeviceDpi / 96f;
@@ -26,18 +36,31 @@ namespace LightWinUI3
 
 
         /* The solid color behind an item: flyout color in menus, the surface behind the strip otherwise. */
-        private static Color GetBackground(ToolStrip toolStrip)
+        private Color GetBackground(ToolStrip toolStrip)
         {
-            if (IsDropDown(toolStrip))
-                return Theme.Palette.FlyoutBackground;
+            Color theme = IsDropDown(toolStrip) ? Theme.Palette.FlyoutBackground : Rendering.GetSurfaceColor(toolStrip);
+            if (this.Colors == null)
+                return theme;
 
-            return Rendering.GetSurfaceColor(toolStrip);
+            return Rendering.Compose(this.Colors.Fill.Resolve(SurfaceState(toolStrip), theme), theme);
+        }
+
+
+        private Color Resolve(SurfaceStateColors part, ToolStrip toolStrip, Color theme)
+        {
+            return this.Colors == null ? theme : part.Resolve(SurfaceState(toolStrip), theme);
+        }
+
+
+        private Color GlyphColor(ToolStrip toolStrip, Color theme)
+        {
+            return this.Colors == null ? theme : this.Resolve(this.Colors.Glyph, toolStrip, theme);
         }
 
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            using (SolidBrush brush = new SolidBrush(GetBackground(e.ToolStrip)))
+            using (SolidBrush brush = new SolidBrush(this.GetBackground(e.ToolStrip)))
             {
                 e.Graphics.FillRectangle(brush, e.AffectedBounds);
             }
@@ -49,7 +72,7 @@ namespace LightWinUI3
             if (IsDropDown(e.ToolStrip) == false)
                 return;
 
-            using (Pen pen = new Pen(Theme.Palette.FlyoutStroke))
+            using (Pen pen = new Pen(this.Colors == null ? Theme.Palette.FlyoutStroke : this.Resolve(this.Colors.Border, e.ToolStrip, Theme.Palette.FlyoutStroke)))
             {
                 e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
             }
@@ -71,13 +94,13 @@ namespace LightWinUI3
         }
 
 
-        private static void PaintItemBackground(Graphics graphics, ToolStripItem item, bool isChecked)
+        private void PaintItemBackground(Graphics graphics, ToolStripItem item, bool isChecked)
         {
             float scale = ScaleOf(item.Owner);
             bool isHot = item.Selected && item.Enabled;
             bool isPressed = item.Pressed && item.Enabled;
 
-            Color fill = Glyphs.GetItemFill(isChecked, isHot, isPressed, item.Enabled);
+            Color fill = Glyphs.GetItemFill(isChecked, isHot, isPressed, item.Enabled, this.Colors != null ? this.Colors.ItemFill : null);
             if (fill.A == 0)
                 return;
 
@@ -92,31 +115,31 @@ namespace LightWinUI3
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
-            PaintItemBackground(e.Graphics, e.Item, false);
+            this.PaintItemBackground(e.Graphics, e.Item, false);
         }
 
 
         protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e)
         {
             ToolStripButton button = e.Item as ToolStripButton;
-            PaintItemBackground(e.Graphics, e.Item, button != null && button.Checked);
+            this.PaintItemBackground(e.Graphics, e.Item, button != null && button.Checked);
         }
 
 
         protected override void OnRenderDropDownButtonBackground(ToolStripItemRenderEventArgs e)
         {
-            PaintItemBackground(e.Graphics, e.Item, false);
+            this.PaintItemBackground(e.Graphics, e.Item, false);
         }
 
 
         protected override void OnRenderSplitButtonBackground(ToolStripItemRenderEventArgs e)
         {
-            PaintItemBackground(e.Graphics, e.Item, false);
+            this.PaintItemBackground(e.Graphics, e.Item, false);
 
             ToolStripSplitButton button = (ToolStripSplitButton)e.Item;
             float scale = ScaleOf(e.ToolStrip);
             Rectangle arrow = button.DropDownButtonBounds;
-            Color glyph = Rendering.Compose(button.Enabled ? Theme.Palette.TextSecondary : Theme.Palette.TextDisabled, GetBackground(e.ToolStrip));
+            Color glyph = Rendering.Compose(this.GlyphColor(e.ToolStrip, button.Enabled ? Theme.Palette.TextSecondary : Theme.Palette.TextDisabled), this.GetBackground(e.ToolStrip));
 
             Rendering.Prepare(e.Graphics);
             Rendering.DrawChevron(e.Graphics, new PointF(arrow.X + arrow.Width / 2f, arrow.Y + arrow.Height / 2f), 8f * scale, ChevronDirection.Down, glyph, 1.2f * scale);
@@ -125,10 +148,10 @@ namespace LightWinUI3
 
         protected override void OnRenderOverflowButtonBackground(ToolStripItemRenderEventArgs e)
         {
-            PaintItemBackground(e.Graphics, e.Item, false);
+            this.PaintItemBackground(e.Graphics, e.Item, false);
 
             float scale = ScaleOf(e.ToolStrip);
-            Color glyph = Rendering.Compose(Theme.Palette.TextSecondary, GetBackground(e.ToolStrip));
+            Color glyph = Rendering.Compose(this.GlyphColor(e.ToolStrip, Theme.Palette.TextSecondary), this.GetBackground(e.ToolStrip));
             Rendering.Prepare(e.Graphics);
             Rendering.DrawChevron(e.Graphics, new PointF(e.Item.Width / 2f, e.Item.Height / 2f), 8f * scale, ChevronDirection.Down, glyph, 1.2f * scale);
         }
@@ -137,13 +160,17 @@ namespace LightWinUI3
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             Palette palette = Theme.Palette;
-            Color background = Rendering.Compose(Glyphs.GetItemFill(false, e.Item.Selected, e.Item.Pressed, e.Item.Enabled), GetBackground(e.ToolStrip));
+            ItemStateColors itemFill = this.Colors != null ? this.Colors.ItemFill : null;
+            ItemStateColors itemText = this.Colors != null ? this.Colors.ItemText : null;
+            ToolStripButton button = e.Item as ToolStripButton;
+            bool isChecked = button != null && button.Checked;
+            Color background = Rendering.Compose(Glyphs.GetItemFill(isChecked, e.Item.Selected, e.Item.Pressed, e.Item.Enabled, itemFill), this.GetBackground(e.ToolStrip));
 
-            e.TextColor = Rendering.Compose(e.Item.Enabled ? palette.TextPrimary : palette.TextDisabled, background);
+            e.TextColor = Rendering.Compose(Glyphs.GetItemText(e.Item.Enabled ? palette.TextPrimary : palette.TextDisabled, isChecked, e.Item.Selected, e.Item.Pressed, e.Item.Enabled, itemText), background);
 
             /* Shortcut keys are drawn in the secondary color, like WinUI menu accelerators. */
             if (e.Item is ToolStripMenuItem && e.TextFormat.HasFlag(TextFormatFlags.Right))
-                e.TextColor = Rendering.Compose(e.Item.Enabled ? palette.TextSecondary : palette.TextDisabled, background);
+                e.TextColor = Rendering.Compose(this.GlyphColor(e.ToolStrip, e.Item.Enabled ? palette.TextSecondary : palette.TextDisabled), background);
 
             base.OnRenderItemText(e);
         }
@@ -154,7 +181,7 @@ namespace LightWinUI3
             /* Arrow events carry no ToolStrip, the item's owner is used instead. */
             ToolStrip toolStrip = e.Item != null ? e.Item.Owner : null;
             float scale = ScaleOf(toolStrip);
-            Color glyph = Rendering.Compose(e.Item != null && e.Item.Enabled == false ? Theme.Palette.TextDisabled : Theme.Palette.TextSecondary, GetBackground(toolStrip));
+            Color glyph = Rendering.Compose(this.GlyphColor(toolStrip, e.Item != null && e.Item.Enabled == false ? Theme.Palette.TextDisabled : Theme.Palette.TextSecondary), this.GetBackground(toolStrip));
             ChevronDirection direction = e.Direction == ArrowDirection.Right ? ChevronDirection.Right : e.Direction == ArrowDirection.Left ? ChevronDirection.Left : e.Direction == ArrowDirection.Up ? ChevronDirection.Up : ChevronDirection.Down;
 
             Rendering.Prepare(e.Graphics);
@@ -165,7 +192,7 @@ namespace LightWinUI3
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
         {
             float scale = ScaleOf(e.ToolStrip);
-            Color glyph = Rendering.Compose(e.Item.Enabled ? Theme.Palette.TextPrimary : Theme.Palette.TextDisabled, GetBackground(e.ToolStrip));
+            Color glyph = Rendering.Compose(this.GlyphColor(e.ToolStrip, e.Item.Enabled ? Theme.Palette.TextPrimary : Theme.Palette.TextDisabled), this.GetBackground(e.ToolStrip));
             Rectangle box = e.ImageRectangle;
             float size = 16f * scale;
 
@@ -176,7 +203,8 @@ namespace LightWinUI3
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            Color color = Rendering.Compose(Theme.Palette.DividerStroke, GetBackground(e.ToolStrip));
+            Color theme = Theme.Palette.DividerStroke;
+            Color color = Rendering.Compose(this.Colors == null ? theme : this.Resolve(this.Colors.Separator, e.ToolStrip, theme), this.GetBackground(e.ToolStrip));
             float scale = ScaleOf(e.ToolStrip);
 
             using (Pen pen = new Pen(color, Math.Max(1f, (float)Math.Floor(scale))))
@@ -203,9 +231,11 @@ namespace LightWinUI3
     /* Gives every menu opened from a strip the LightWinUI3 renderer, including sub menus added later. */
     internal static class ToolStripTheming
     {
-        public static void Attach(ToolStrip toolStrip)
+        public static void Attach(ToolStrip toolStrip, MenuColors colors)
         {
-            toolStrip.Renderer = new LightToolStripRenderer();
+            LightToolStripRenderer renderer = new LightToolStripRenderer();
+            renderer.Colors = colors;
+            toolStrip.Renderer = renderer;
             toolStrip.ItemAdded += ToolStrip_ItemAdded;
 
             foreach (ToolStripItem item in toolStrip.Items)
@@ -261,9 +291,22 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(MenuStrip))]
     public class LightMenuStrip : MenuStrip
     {
+        private readonly MenuColors colors = new MenuColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public MenuColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightMenuStrip()
         {
-            ToolStripTheming.Attach(this);
+            ToolStripTheming.Attach(this, this.colors);
+            this.colors.Changed += Colors_Changed;
             this.Padding = new Padding(4, 2, 0, 2);
             Theme.Changed += Theme_Changed;
         }
@@ -275,6 +318,12 @@ namespace LightWinUI3
                 Theme.Changed -= Theme_Changed;
 
             base.Dispose(disposing);
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.Invalidate();
         }
 
 
@@ -292,6 +341,18 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(ContextMenuStrip))]
     public class LightContextMenuStrip : ContextMenuStrip
     {
+        private readonly MenuColors colors = new MenuColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public MenuColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightContextMenuStrip()
         {
             this.Init();
@@ -306,7 +367,8 @@ namespace LightWinUI3
 
         private void Init()
         {
-            ToolStripTheming.Attach(this);
+            ToolStripTheming.Attach(this, this.colors);
+            this.colors.Changed += Colors_Changed;
             this.ShowImageMargin = false;
             this.Padding = new Padding(2, 4, 2, 4);
             Theme.Changed += Theme_Changed;
@@ -319,6 +381,12 @@ namespace LightWinUI3
                 Theme.Changed -= Theme_Changed;
 
             base.Dispose(disposing);
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.Invalidate();
         }
 
 
@@ -343,9 +411,22 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(ToolStrip))]
     public class LightToolStrip : ToolStrip
     {
+        private readonly MenuColors colors = new MenuColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public MenuColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightToolStrip()
         {
-            ToolStripTheming.Attach(this);
+            ToolStripTheming.Attach(this, this.colors);
+            this.colors.Changed += Colors_Changed;
             this.GripStyle = ToolStripGripStyle.Hidden;
             this.Padding = new Padding(4, 2, 4, 2);
             Theme.Changed += Theme_Changed;
@@ -358,6 +439,12 @@ namespace LightWinUI3
                 Theme.Changed -= Theme_Changed;
 
             base.Dispose(disposing);
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.Invalidate();
         }
 
 
@@ -375,9 +462,22 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(StatusStrip))]
     public class LightStatusStrip : StatusStrip
     {
+        private readonly MenuColors colors = new MenuColors();
+
+
+        [Category("Appearance")]
+        [Description("Colors that replace the theme's in single states, every color left empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        public MenuColors Colors
+        {
+            get { return this.colors; }
+        }
+
+
         public LightStatusStrip()
         {
-            ToolStripTheming.Attach(this);
+            ToolStripTheming.Attach(this, this.colors);
+            this.colors.Changed += Colors_Changed;
             this.SizingGrip = false;
             Theme.Changed += Theme_Changed;
         }
@@ -389,6 +489,12 @@ namespace LightWinUI3
                 Theme.Changed -= Theme_Changed;
 
             base.Dispose(disposing);
+        }
+
+
+        private void Colors_Changed(object sender, EventArgs e)
+        {
+            this.Invalidate();
         }
 
 
