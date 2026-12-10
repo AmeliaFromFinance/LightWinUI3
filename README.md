@@ -111,7 +111,3 @@ button.Colors.Fill.Hovered = Color.Plum;
 <img src="docs/custom-colors-light.png" alt="Controls with their own colors">
 
 [Light](docs/custom-colors-light.png) · [Dark](docs/custom-colors-dark.png) · [Black](docs/custom-colors-black.png)
-
-## Credits
-
-Made by Cranch the wolf, 2026.
