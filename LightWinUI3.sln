@@ -1,0 +1,31 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LightWinUI3", "LightWinUI3\LightWinUI3.csproj", "{F065C317-8A4B-40E1-8954-B011EA17EF0C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LightWinUI3.Gallery", "LightWinUI3.Gallery\LightWinUI3.Gallery.csproj", "{7B88B8F7-9D84-45BD-8D7F-0FB872075D52}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{F065C317-8A4B-40E1-8954-B011EA17EF0C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F065C317-8A4B-40E1-8954-B011EA17EF0C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F065C317-8A4B-40E1-8954-B011EA17EF0C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F065C317-8A4B-40E1-8954-B011EA17EF0C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7B88B8F7-9D84-45BD-8D7F-0FB872075D52}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7B88B8F7-9D84-45BD-8D7F-0FB872075D52}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7B88B8F7-9D84-45BD-8D7F-0FB872075D52}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7B88B8F7-9D84-45BD-8D7F-0FB872075D52}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {1416E162-2763-4F72-B022-843F57B7EDF0}
+	EndGlobalSection
+EndGlobal

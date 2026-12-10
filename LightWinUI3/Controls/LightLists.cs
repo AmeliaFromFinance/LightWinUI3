@@ -1,0 +1,1287 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Drawing;
+using System.Drawing.Design;
+using System.Linq;
+using System.Windows.Forms;
+
+
+
+
+
+
+namespace LightWinUI3
+{
+    /* The rounded, bordered surface of flyouts: combo box lists, date and time pickers. */
+    [ToolboxItem(false)]
+    public class LightPopupPanel : Panel, ILightSurface
+    {
+        public LightPopupPanel()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            this.Padding = new Padding(4);
+            this.BackColor = Theme.Palette.FlyoutBackground;
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.BackColor = Theme.Palette.FlyoutBackground;
+            this.Invalidate();
+        }
+
+
+        public Color SurfaceColor
+        {
+            get { return Theme.Palette.FlyoutBackground; }
+        }
+
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Rendering.Prepare(e.Graphics);
+            using (Pen pen = new Pen(Theme.Palette.FlyoutStroke, 1f))
+            {
+                e.Graphics.DrawRectangle(pen, 0, 0, this.Width - 1, this.Height - 1);
+            }
+
+            base.OnPaint(e);
+        }
+    }
+
+
+
+
+
+
+    /* A borderless popup window that closes on outside clicks, Escape and focus loss. */
+    [ToolboxItem(false)]
+    public class LightDropDown : ToolStripDropDown
+    {
+        private readonly ToolStripControlHost host;
+
+
+        public LightDropDown(Control content)
+        {
+            this.AutoSize = false;
+            this.Padding = Padding.Empty;
+            this.Margin = Padding.Empty;
+            this.DropShadowEnabled = true;
+
+            this.host = new ToolStripControlHost(content);
+            this.host.AutoSize = false;
+            this.host.Margin = Padding.Empty;
+            this.host.Padding = Padding.Empty;
+            this.Items.Add(this.host);
+
+            this.ResizeTo(content.Size);
+        }
+
+
+        public Control Content
+        {
+            get { return this.host.Control; }
+        }
+
+
+        public void ResizeTo(Size size)
+        {
+            this.host.Size = size;
+            this.Size = size;
+        }
+
+
+        /* Opens below the owner, or above it when there is no room left on the screen. */
+        public void ShowBelow(Control owner, int gap)
+        {
+            Rectangle screen = Screen.FromControl(owner).WorkingArea;
+            Point below = owner.PointToScreen(new Point(0, owner.Height + gap));
+
+            if (below.Y + this.Height > screen.Bottom)
+                this.Show(owner, new Point(0, -this.Height - gap));
+            else
+                this.Show(owner, new Point(0, owner.Height + gap));
+
+            this.Content.Focus();
+        }
+
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Theme.ApplyWindowFrame(this.Handle, true);
+        }
+    }
+
+
+
+
+
+
+    /* Items of combo boxes and similar controls. Strings typed in the designer are stored here. */
+    public class LightItemCollection : Collection<object>
+    {
+        private readonly Action changed;
+
+
+        internal LightItemCollection(Action changed)
+        {
+            this.changed = changed;
+        }
+
+
+        public void AddRange(IEnumerable<object> items)
+        {
+            foreach (object item in items)
+                this.Items.Add(item);
+
+            this.changed();
+        }
+
+
+        protected override void InsertItem(int index, object item)
+        {
+            base.InsertItem(index, item);
+            this.changed();
+        }
+
+
+        protected override void RemoveItem(int index)
+        {
+            base.RemoveItem(index);
+            this.changed();
+        }
+
+
+        protected override void SetItem(int index, object item)
+        {
+            base.SetItem(index, item);
+            this.changed();
+        }
+
+
+        protected override void ClearItems()
+        {
+            base.ClearItems();
+            this.changed();
+        }
+    }
+
+
+
+
+
+
+    [ToolboxBitmap(typeof(ListBox))]
+    public class LightListBox : ListBox
+    {
+        private int hotIndex = -1;
+        private int pressedIndex = -1;
+        private int forcedHotIndex = -1;
+        private bool checkBoxes = false;
+        private readonly HashSet<int> checkedIndices = new HashSet<int>();
+
+
+        [Category("Appearance")]
+        [Description("Shows a check box in front of every item, like CheckedListBox.")]
+        [DefaultValue(false)]
+        public bool CheckBoxes
+        {
+            get { return this.checkBoxes; }
+            set
+            {
+                this.checkBoxes = value;
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Behavior")]
+        [Description("Whether clicking an item toggles its check box.")]
+        [DefaultValue(true)]
+        public bool CheckOnClick { get; set; } = true;
+
+
+        [Browsable(false)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public int ForcedHotIndex
+        {
+            get { return this.forcedHotIndex; }
+            set
+            {
+                this.forcedHotIndex = value;
+                this.Invalidate();
+            }
+        }
+
+
+        [Browsable(false)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public new DrawMode DrawMode
+        {
+            get { return base.DrawMode; }
+            set { base.DrawMode = value; }
+        }
+
+
+        [Browsable(false)]
+        public int[] CheckedIndices
+        {
+            get { return this.checkedIndices.Where(index => index < this.Items.Count).OrderBy(index => index).ToArray(); }
+        }
+
+
+        [Category("Behavior")]
+        public event ItemCheckEventHandler ItemCheck;
+
+
+
+
+
+
+        public LightListBox()
+        {
+            base.DrawMode = DrawMode.OwnerDrawFixed;
+            this.BorderStyle = BorderStyle.None;
+            this.IntegralHeight = false;
+            this.ItemHeight = 36;
+            this.ApplyColors();
+
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private float ScaleFactor
+        {
+            get { return this.DeviceDpi / 96f; }
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            Theme.ApplyNativeTheme(this);
+            this.Invalidate();
+        }
+
+
+        private void ApplyColors()
+        {
+            this.BackColor = Rendering.GetSurfaceColor(this.Parent);
+            this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.BackColor);
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ApplyColors();
+        }
+
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            this.ItemHeight = (int)Math.Round(36 * this.ScaleFactor);
+            Theme.ApplyNativeTheme(this);
+        }
+
+
+
+
+
+
+        public bool GetItemChecked(int index)
+        {
+            return this.checkedIndices.Contains(index);
+        }
+
+
+        public void SetItemChecked(int index, bool value)
+        {
+            if (index < 0 || index >= this.Items.Count || this.GetItemChecked(index) == value)
+                return;
+
+            ItemCheckEventArgs args = new ItemCheckEventArgs(index, value ? CheckState.Checked : CheckState.Unchecked, value ? CheckState.Unchecked : CheckState.Checked);
+            ItemCheckEventHandler handler = this.ItemCheck;
+            if (handler != null)
+                handler(this, args);
+
+            if (args.NewValue == CheckState.Unchecked)
+                this.checkedIndices.Remove(index);
+            else
+                this.checkedIndices.Add(index);
+
+            this.InvalidateItem(index);
+        }
+
+
+        private void InvalidateItem(int index)
+        {
+            if (index >= 0 && index < this.Items.Count)
+                this.Invalidate(this.GetItemRectangle(index));
+        }
+
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+
+            int index = this.IndexFromPoint(e.Location);
+            if (index == this.hotIndex)
+                return;
+
+            this.InvalidateItem(this.hotIndex);
+            this.hotIndex = index;
+            this.InvalidateItem(this.hotIndex);
+        }
+
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            this.InvalidateItem(this.hotIndex);
+            this.hotIndex = -1;
+        }
+
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+
+            if (e.Button != MouseButtons.Left)
+                return;
+
+            this.pressedIndex = this.IndexFromPoint(e.Location);
+            this.InvalidateItem(this.pressedIndex);
+        }
+
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+
+            int index = this.IndexFromPoint(e.Location);
+            if (this.checkBoxes && this.CheckOnClick && index >= 0 && index == this.pressedIndex)
+                this.SetItemChecked(index, !this.GetItemChecked(index));
+
+            this.InvalidateItem(this.pressedIndex);
+            this.pressedIndex = -1;
+        }
+
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+
+            if (this.checkBoxes && e.KeyCode == Keys.Space && this.SelectedIndex >= 0)
+                this.SetItemChecked(this.SelectedIndex, !this.GetItemChecked(this.SelectedIndex));
+        }
+
+
+        protected override void OnSelectedIndexChanged(EventArgs e)
+        {
+            base.OnSelectedIndexChanged(e);
+            this.Invalidate();
+        }
+
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            Graphics graphics = e.Graphics;
+            Color surface = this.BackColor;
+
+            using (SolidBrush brush = new SolidBrush(surface))
+            {
+                graphics.FillRectangle(brush, e.Bounds);
+            }
+
+            if (e.Index < 0 || e.Index >= this.Items.Count)
+                return;
+
+            Rendering.Prepare(graphics);
+            Palette palette = Theme.Palette;
+            float scale = this.ScaleFactor;
+            bool isEnabled = this.Enabled;
+            bool isSelected = (e.State & DrawItemState.Selected) != 0;
+            bool isHot = e.Index == this.hotIndex || e.Index == this.forcedHotIndex;
+            bool isPressed = e.Index == this.pressedIndex && isHot;
+
+            RectangleF item = new RectangleF(e.Bounds.X + 4f * scale, e.Bounds.Y + 2f * scale, e.Bounds.Width - 8f * scale, e.Bounds.Height - 4f * scale);
+            Color fill = Glyphs.GetItemFill(isSelected, isHot, isPressed, isEnabled);
+            Rendering.FillRoundedRectangle(graphics, fill, item, Rendering.ControlCornerRadius * scale);
+
+            if (isSelected)
+                Glyphs.DrawSelectionIndicator(graphics, item, isEnabled, scale);
+
+            Color background = Rendering.Compose(fill, surface);
+            float x = item.X + 12f * scale;
+
+            if (this.checkBoxes)
+            {
+                float size = 20f * scale;
+                RectangleF box = new RectangleF(x, item.Y + (item.Height - size) / 2f, size, size);
+                VisualState boxState = isPressed ? VisualState.Pressed : isHot ? VisualState.PointerOver : VisualState.Rest;
+                Glyphs.DrawCheckBox(graphics, box, this.GetItemChecked(e.Index) ? CheckState.Checked : CheckState.Unchecked, boxState, isEnabled, background, scale);
+                x += size + 8f * scale;
+            }
+
+            Rectangle textRect = new Rectangle((int)x, e.Bounds.Y, (int)(item.Right - x - 8f * scale), e.Bounds.Height);
+            Color text = isEnabled ? palette.TextPrimary : palette.TextDisabled;
+            Rendering.DrawText(graphics, this.GetItemText(this.Items[e.Index]), this.Font, textRect, text, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+
+            if ((e.State & DrawItemState.Focus) != 0 && (e.State & DrawItemState.NoFocusRect) == 0 && this.Focused && this.ShowFocusCues)
+                Rendering.DrawFocusVisual(graphics, item, Rendering.ControlCornerRadius * scale, scale);
+        }
+    }
+
+
+
+
+
+
+    /*
+        * ComboBox drawn by LightWinUI3 with a rounded list popup.
+        * IsEditable adds a text field: typed text completes to the first matching item and Enter accepts free text.
+        * LightSystemComboBox is the variant based on the native combo box.
+    */
+    [DefaultEvent("SelectedIndexChanged")]
+    [DefaultProperty("Items")]
+    [ToolboxBitmap(typeof(ComboBox))]
+    public class LightComboBox : LightControl
+    {
+        private readonly LightItemCollection items;
+        private readonly LightListPopup popup = new LightListPopup();
+        private TextBox textBox = null;
+        private int selectedIndex = -1;
+        private bool isEditable = false;
+        private bool isChevronHot = false;
+        private bool isTypingCharacter = false;
+        private bool isUpdatingText = false;
+
+
+        [Category("Data")]
+        [Description("The choices of the combo box.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [Editor("System.Windows.Forms.Design.StringCollectionEditor, System.Design, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a", typeof(UITypeEditor))]
+        [Localizable(true)]
+        public LightItemCollection Items
+        {
+            get { return this.items; }
+        }
+
+
+        [Category("Behavior")]
+        [Description("Adds a text field, so values that aren't in the list can be typed.")]
+        [DefaultValue(false)]
+        public bool IsEditable
+        {
+            get { return this.isEditable; }
+            set
+            {
+                if (this.isEditable == value)
+                    return;
+
+                this.isEditable = value;
+                this.UpdateTextBox();
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Grey hint shown while nothing is selected or typed.")]
+        [DefaultValue("")]
+        [Localizable(true)]
+        public string PlaceholderText { get; set; } = "";
+
+
+        [Category("Behavior")]
+        [Description("How many items the list shows before it scrolls.")]
+        [DefaultValue(10)]
+        public int MaxDropDownItems { get; set; } = 10;
+
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public int SelectedIndex
+        {
+            get { return this.selectedIndex; }
+            set
+            {
+                int index = value < -1 || value >= this.items.Count ? -1 : value;
+                if (index == this.selectedIndex)
+                    return;
+
+                this.selectedIndex = index;
+
+                if (this.textBox != null && index >= 0)
+                    this.SetTextBoxText(Convert.ToString(this.items[index]), false);
+
+                this.Invalidate();
+                this.OnSelectedIndexChanged(EventArgs.Empty);
+            }
+        }
+
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        [Bindable(true)]
+        public object SelectedItem
+        {
+            get { return this.selectedIndex >= 0 ? this.items[this.selectedIndex] : null; }
+            set { this.SelectedIndex = value == null ? -1 : this.items.IndexOf(value); }
+        }
+
+
+        /* The selected item's text, or the typed text of an editable combo box. */
+        [Browsable(false)]
+        [EditorBrowsable(EditorBrowsableState.Always)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public override string Text
+        {
+            get
+            {
+                if (this.textBox != null)
+                    return this.textBox.Text;
+
+                if (this.items == null)
+                    return "";
+
+                return this.SelectedItem == null ? "" : Convert.ToString(this.SelectedItem);
+            }
+            set
+            {
+                int index = this.FindExact(value);
+
+                if (this.textBox != null)
+                    this.SetTextBoxText(value ?? "", false);
+
+                this.SelectedIndex = index;
+            }
+        }
+
+
+        [Browsable(false)]
+        public bool DroppedDown
+        {
+            get { return this.popup.IsOpen; }
+            set
+            {
+                if (value)
+                    this.OpenDropDown();
+                else
+                    this.popup.Dismiss();
+            }
+        }
+
+
+        [Category("Behavior")]
+        public event EventHandler SelectedIndexChanged;
+
+
+        [Category("Behavior")]
+        public event EventHandler DropDown;
+
+
+        [Category("Behavior")]
+        public event EventHandler DropDownClosed;
+
+
+        /* Raised when Enter is pressed in an editable combo box, also for text that isn't in the list. */
+        [Category("Action")]
+        public event EventHandler TextSubmitted;
+
+
+
+
+
+
+        public LightComboBox()
+        {
+            SetStyle(ControlStyles.Selectable, true);
+            this.items = new LightItemCollection(Items_Changed);
+            this.popup.ItemChosen += Popup_ItemChosen;
+            this.popup.PopupClosed += Popup_PopupClosed;
+        }
+
+
+        protected override Size DefaultSize
+        {
+            get { return new Size(200, 32); }
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                this.popup.Dispose();
+
+            base.Dispose(disposing);
+        }
+
+
+        private void Items_Changed()
+        {
+            if (this.selectedIndex >= this.items.Count)
+                this.SelectedIndex = -1;
+
+            this.Invalidate();
+        }
+
+
+        protected virtual void OnSelectedIndexChanged(EventArgs e)
+        {
+            EventHandler handler = this.SelectedIndexChanged;
+            if (handler != null)
+                handler(this, e);
+        }
+
+
+        protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
+        {
+            base.SetBoundsCore(x, y, width, this.DipInt(32), specified);
+        }
+
+
+        private int FindExact(string text)
+        {
+            for (int i = 0; i < this.items.Count; i++)
+            {
+                if (string.Equals(Convert.ToString(this.items[i]), text, StringComparison.CurrentCultureIgnoreCase))
+                    return i;
+            }
+
+            return -1;
+        }
+
+
+        private int FindPrefix(string text)
+        {
+            for (int i = 0; i < this.items.Count; i++)
+            {
+                if (Convert.ToString(this.items[i]).StartsWith(text, StringComparison.CurrentCultureIgnoreCase))
+                    return i;
+            }
+
+            return -1;
+        }
+
+
+
+
+
+
+        /* The edit box of an editable combo box, created on demand. */
+        private void UpdateTextBox()
+        {
+            if (this.isEditable && this.textBox == null)
+            {
+                this.textBox = new TextBox();
+                this.textBox.BorderStyle = BorderStyle.None;
+                this.textBox.Text = this.SelectedItem == null ? "" : Convert.ToString(this.SelectedItem);
+                this.textBox.TextChanged += TextBox_TextChanged;
+                this.textBox.KeyDown += TextBox_KeyDown;
+                this.textBox.KeyPress += TextBox_KeyPress;
+                this.textBox.GotFocus += TextBox_FocusChanged;
+                this.textBox.LostFocus += TextBox_FocusChanged;
+                this.textBox.MouseEnter += TextBox_MouseEnter;
+                this.textBox.HandleCreated += TextBox_HandleCreated;
+                this.Controls.Add(this.textBox);
+                this.UpdateTextBoxColors();
+                this.PerformLayout();
+            }
+            else if (this.isEditable == false && this.textBox != null)
+            {
+                this.Controls.Remove(this.textBox);
+                this.textBox.Dispose();
+                this.textBox = null;
+            }
+        }
+
+
+        private bool IsTextFocused
+        {
+            get { return this.textBox != null && (this.textBox.Focused || this.ForceFocusVisual); }
+        }
+
+
+        private void SetTextBoxText(string text, bool selectAll)
+        {
+            this.isUpdatingText = true;
+            this.textBox.Text = text;
+            this.isUpdatingText = false;
+
+            if (selectAll)
+                this.textBox.SelectAll();
+            else
+                this.textBox.SelectionStart = this.textBox.TextLength;
+        }
+
+
+        private void TextBox_HandleCreated(object sender, EventArgs e)
+        {
+            Theme.ApplyNativeTheme(this.textBox);
+            this.ApplyPlaceholder();
+        }
+
+
+        private void ApplyPlaceholder()
+        {
+            if (this.textBox == null || this.textBox.IsHandleCreated == false)
+                return;
+
+            try
+            {
+                Native.USER32.SendMessage(this.textBox.Handle, Native.USER32.EM_SETCUEBANNER, new IntPtr(1), this.PlaceholderText);
+            }
+            catch
+            {
+                /* Not supported by this system, the box simply shows no hint. */
+            }
+        }
+
+
+        private void TextBox_FocusChanged(object sender, EventArgs e)
+        {
+            this.UpdateTextBoxColors();
+            this.Invalidate();
+        }
+
+
+        private void TextBox_MouseEnter(object sender, EventArgs e)
+        {
+            this.OnMouseEnter(e);
+        }
+
+
+        private void TextBox_KeyPress(object sender, KeyPressEventArgs e)
+        {
+            this.isTypingCharacter = char.IsControl(e.KeyChar) == false;
+        }
+
+
+        /* Typing completes the text to the first item that starts with it, the completed part stays selected. */
+        private void TextBox_TextChanged(object sender, EventArgs e)
+        {
+            if (this.isUpdatingText)
+                return;
+
+            string typed = this.textBox.Text;
+            int match = typed.Length > 0 ? this.FindPrefix(typed) : -1;
+
+            if (this.isTypingCharacter && match >= 0)
+            {
+                string completed = Convert.ToString(this.items[match]);
+                if (completed.Length > typed.Length)
+                {
+                    this.isUpdatingText = true;
+                    this.textBox.Text = typed + completed.Substring(typed.Length);
+                    this.textBox.Select(typed.Length, completed.Length - typed.Length);
+                    this.isUpdatingText = false;
+                }
+            }
+
+            this.isTypingCharacter = false;
+
+            if (this.popup.IsOpen && match >= 0)
+                this.popup.HotIndex = match;
+
+            this.OnTextChanged(EventArgs.Empty);
+        }
+
+
+        private void TextBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter && this.popup.IsOpen == false)
+            {
+                this.SubmitText();
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+            else if ((e.Alt && e.KeyCode == Keys.Down) || e.KeyCode == Keys.F4)
+            {
+                this.OpenDropDown();
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Down && this.selectedIndex < this.items.Count - 1)
+            {
+                this.SelectedIndex = this.selectedIndex + 1;
+                this.textBox.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Up && this.selectedIndex > 0)
+            {
+                this.SelectedIndex = this.selectedIndex - 1;
+                this.textBox.SelectAll();
+                e.Handled = true;
+            }
+        }
+
+
+        private void SubmitText()
+        {
+            int index = this.FindExact(this.textBox.Text);
+            if (index >= 0)
+                this.SetTextBoxText(Convert.ToString(this.items[index]), true);
+
+            this.SelectedIndex = index;
+
+            EventHandler handler = this.TextSubmitted;
+            if (handler != null)
+                handler(this, EventArgs.Empty);
+        }
+
+
+        private void UpdateTextBoxColors()
+        {
+            if (this.textBox == null)
+                return;
+
+            Palette palette = this.Palette;
+            Color background = Rendering.Compose(this.GetEditableFill(), this.SurfaceColor);
+            this.textBox.BackColor = background;
+            this.textBox.ForeColor = Rendering.Compose(this.Enabled ? palette.TextPrimary : palette.TextDisabled, background);
+        }
+
+
+        protected override void OnVisualStateChanged()
+        {
+            base.OnVisualStateChanged();
+            this.UpdateTextBoxColors();
+        }
+
+
+        protected override void OnThemeChanged()
+        {
+            base.OnThemeChanged();
+
+            if (this.textBox != null)
+                Theme.ApplyNativeTheme(this.textBox);
+
+            this.UpdateTextBoxColors();
+        }
+
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            if (this.textBox != null)
+                this.textBox.TabStop = this.Enabled;
+
+            base.OnEnabledChanged(e);
+        }
+
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+
+            if (this.textBox != null)
+                this.textBox.Focus();
+        }
+
+
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+
+            if (this.textBox == null)
+                return;
+
+            int left = this.DipInt(11);
+            int height = this.textBox.PreferredHeight;
+            this.textBox.SetBounds(left, (this.Height - height) / 2, Math.Max(1, this.ChevronBounds.Left - left - this.DipInt(4)), height);
+        }
+
+
+
+
+
+
+        private Rectangle ChevronBounds
+        {
+            get
+            {
+                int width = this.DipInt(32);
+                int height = this.DipInt(24);
+                return new Rectangle(this.Width - width - this.DipInt(4), (this.Height - height) / 2, width, height);
+            }
+        }
+
+
+        private void OpenDropDown()
+        {
+            if (this.popup.IsOpen || this.items.Count == 0 || this.Enabled == false)
+                return;
+
+            this.popup.Items = this.items;
+            this.popup.ListWidth = this.Width;
+            this.popup.MaxVisibleItems = this.MaxDropDownItems;
+            this.popup.ItemFont = this.Font;
+            this.popup.IsTextInput = this.textBox != null;
+            this.popup.SelectedIndex = this.textBox != null && this.selectedIndex < 0 ? this.FindPrefix(this.textBox.Text) : this.selectedIndex;
+            this.popup.ShowBelow(this, this.DipInt(2));
+            this.Invalidate();
+
+            EventHandler handler = this.DropDown;
+            if (handler != null)
+                handler(this, EventArgs.Empty);
+        }
+
+
+        private void Popup_ItemChosen(object sender, int index)
+        {
+            this.SelectedIndex = index;
+
+            if (this.textBox != null)
+            {
+                this.SetTextBoxText(Convert.ToString(this.items[index]), true);
+                this.textBox.Focus();
+            }
+        }
+
+
+        private void Popup_PopupClosed(object sender, EventArgs e)
+        {
+            this.Invalidate();
+
+            EventHandler handler = this.DropDownClosed;
+            if (handler != null)
+                handler(this, EventArgs.Empty);
+        }
+
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+
+            bool isHot = this.textBox != null && this.ChevronBounds.Contains(e.Location);
+            if (isHot != this.isChevronHot)
+            {
+                this.isChevronHot = isHot;
+                this.Invalidate();
+            }
+        }
+
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            if (this.textBox != null && this.ClientRectangle.Contains(this.PointToClient(Cursor.Position)))
+                return;
+
+            base.OnMouseLeave(e);
+            this.isChevronHot = false;
+            this.Invalidate();
+        }
+
+
+        /* A click toggles the list; in an editable combo box only the chevron does, the rest of the box focuses the text. */
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+
+            if (e.Button != MouseButtons.Left || this.ClientRectangle.Contains(e.Location) == false)
+                return;
+
+            if (this.textBox != null && this.ChevronBounds.Contains(e.Location) == false)
+            {
+                this.textBox.Focus();
+                return;
+            }
+
+            if (this.popup.IsOpen)
+                this.popup.Dismiss();
+            else
+                this.OpenDropDown();
+        }
+
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (keyData == Keys.Up || keyData == Keys.Down)
+                return true;
+
+            return base.IsInputKey(keyData);
+        }
+
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+
+            if (e.KeyCode == Keys.F4 || (e.Alt && e.KeyCode == Keys.Down) || e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+            {
+                this.OpenDropDown();
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Down && this.selectedIndex < this.items.Count - 1)
+            {
+                this.SelectedIndex = this.selectedIndex + 1;
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Up && this.selectedIndex > 0)
+            {
+                this.SelectedIndex = this.selectedIndex - 1;
+                e.Handled = true;
+            }
+        }
+
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+
+            if (this.Focused == false || this.popup.IsOpen || this.items.Count == 0)
+                return;
+
+            if (e.Delta < 0 && this.selectedIndex < this.items.Count - 1)
+                this.SelectedIndex = this.selectedIndex + 1;
+            else if (e.Delta > 0 && this.selectedIndex > 0)
+                this.SelectedIndex = this.selectedIndex - 1;
+        }
+
+
+        /* The open list as it would appear on screen, for previews. */
+        public Bitmap RenderDropDownPreview(int hotIndex)
+        {
+            using (LightListPopup preview = new LightListPopup())
+            {
+                preview.Items = this.items;
+                preview.ListWidth = this.Width;
+                preview.MaxVisibleItems = this.MaxDropDownItems;
+                preview.ItemFont = this.Font;
+                preview.SelectedIndex = this.selectedIndex;
+                preview.HotIndex = hotIndex;
+                return preview.RenderPreview(this);
+            }
+        }
+
+
+
+
+
+
+        private Color GetEditableFill()
+        {
+            Palette palette = this.Palette;
+
+            if (this.Enabled == false)
+                return palette.ControlFillDisabled;
+
+            if (this.IsTextFocused)
+                return palette.ControlFillInputActive;
+
+            return this.CurrentState == VisualState.PointerOver ? palette.ControlFillSecondary : palette.ControlFillDefault;
+        }
+
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (this.textBox != null)
+            {
+                this.PaintEditable(e.Graphics);
+                return;
+            }
+
+            bool isOpen = this.popup.IsOpen;
+            PaintDropDownFrame(this, e.Graphics, this.CurrentState, isOpen, this.IsFocusVisible);
+
+            Palette palette = this.Palette;
+            bool hasSelection = this.selectedIndex >= 0;
+            string text = hasSelection ? Convert.ToString(this.items[this.selectedIndex]) : this.PlaceholderText;
+            Color color = this.Enabled == false ? palette.TextDisabled : hasSelection ? palette.TextPrimary : palette.TextSecondary;
+
+            Color fill;
+            Color borderTop;
+            Color borderBottom;
+            Color textColor;
+            LightButton.GetColors(palette, ButtonStyle.Standard, isOpen ? VisualState.Pressed : this.CurrentState, this.Enabled, out fill, out borderTop, out borderBottom, out textColor);
+
+            Rectangle textRect = new Rectangle(this.DipInt(11), 0, this.Width - this.DipInt(48), this.Height);
+            Rendering.DrawText(e.Graphics, text, this.Font, textRect, color, Rendering.Compose(fill, this.SurfaceColor), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+
+
+        /* An editable combo box looks like a text box with a chevron button inside. */
+        private void PaintEditable(Graphics graphics)
+        {
+            Rendering.Prepare(graphics);
+
+            Palette palette = this.Palette;
+            RectangleF bounds = new RectangleF(0f, 0f, this.Width, this.Height);
+            float radius = this.Dip(Rendering.ControlCornerRadius);
+            Color fill = this.GetEditableFill();
+
+            Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
+            Rendering.DrawRoundedRectangle(graphics, palette.ControlStrokeDefault, bounds, radius, Math.Max(1f, this.ScaleFactor));
+
+            if (this.IsTextFocused && this.Enabled)
+                Rendering.DrawBottomEdge(graphics, palette.AccentDefault, bounds, radius, this.Dip(2f));
+            else if (this.Enabled)
+                Rendering.DrawBottomEdge(graphics, palette.ControlStrongStrokeDefault, bounds, radius, Math.Max(1f, this.ScaleFactor));
+
+            Rectangle chevron = this.ChevronBounds;
+            bool isPressed = this.popup.IsOpen;
+            bool isHot = this.isChevronHot || this.ForcedState == VisualState.PointerOver;
+            Color chevronFill = this.Enabled == false ? Color.Transparent : isPressed ? palette.SubtleFillTertiary : isHot ? palette.SubtleFillSecondary : Color.Transparent;
+            Rendering.FillRoundedRectangle(graphics, chevronFill, chevron, radius);
+
+            Color background = Rendering.Compose(chevronFill, Rendering.Compose(fill, this.SurfaceColor));
+            Color glyph = Rendering.Compose(this.Enabled ? palette.TextSecondary : palette.TextDisabled, background);
+            Rendering.DrawChevron(graphics, new PointF(chevron.X + chevron.Width / 2f, chevron.Y + chevron.Height / 2f + (isPressed ? this.Dip(1f) : 0f)), this.Dip(10f), ChevronDirection.Down, glyph, this.Dip(1.2f));
+        }
+
+
+        /* The button-like frame with a chevron shared by combo boxes and pickers. */
+        internal static void PaintDropDownFrame(LightControl control, Graphics graphics, VisualState state, bool isOpen, bool isFocusVisible)
+        {
+            Rendering.Prepare(graphics);
+
+            Palette palette = Theme.Palette;
+            float scale = control.DeviceDpi / 96f;
+            RectangleF bounds = new RectangleF(0f, 0f, control.Width, control.Height);
+            float radius = Rendering.ControlCornerRadius * scale;
+
+            Color fill;
+            Color borderTop;
+            Color borderBottom;
+            Color text;
+            LightButton.GetColors(palette, ButtonStyle.Standard, isOpen ? VisualState.Pressed : state, control.Enabled, out fill, out borderTop, out borderBottom, out text);
+
+            Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
+            Rendering.DrawElevationBorder(graphics, bounds, radius, borderTop, borderBottom, scale);
+
+            Color background = Rendering.Compose(fill, Rendering.GetSurfaceColor(control.Parent));
+            Color glyph = Rendering.Compose(control.Enabled ? palette.TextSecondary : palette.TextDisabled, background);
+            PointF center = new PointF(control.Width - 20f * scale, control.Height / 2f + (isOpen ? 1f * scale : 0f));
+            Rendering.DrawChevron(graphics, center, 10f * scale, ChevronDirection.Down, glyph, 1.2f * scale);
+
+            if (isFocusVisible)
+                Rendering.DrawFocusVisual(graphics, bounds, radius, scale);
+        }
+    }
+
+
+
+
+
+
+    /*
+        * The native ComboBox in theme colors: dark on Windows 10 1809 and later, owner drawn list items in the WinUI style.
+        * Every native feature (DropDownStyle, AutoComplete, data binding) keeps working. LightComboBox is the variant drawn by LightWinUI3.
+    */
+    [ToolboxBitmap(typeof(ComboBox))]
+    public class LightSystemComboBox : ComboBox
+    {
+        public LightSystemComboBox()
+        {
+            this.DrawMode = DrawMode.OwnerDrawFixed;
+            this.FlatStyle = FlatStyle.Flat;
+            this.ItemHeight = 24;
+            this.ApplyColors();
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private float ScaleFactor
+        {
+            get { return this.DeviceDpi / 96f; }
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            Theme.ApplyNativeComboBoxTheme(this);
+            this.Invalidate();
+        }
+
+
+        private void ApplyColors()
+        {
+            Palette palette = Theme.Palette;
+            Color surface = Rendering.GetSurfaceColor(this.Parent);
+            this.BackColor = Rendering.Compose(palette.ControlFillDefault, surface);
+            this.ForeColor = Rendering.Compose(palette.TextPrimary, this.BackColor);
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ApplyColors();
+        }
+
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            this.ItemHeight = (int)Math.Round(24 * this.ScaleFactor);
+            Theme.ApplyNativeComboBoxTheme(this);
+        }
+
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            Graphics graphics = e.Graphics;
+            Palette palette = Theme.Palette;
+            float scale = this.ScaleFactor;
+            bool isEditPart = (e.State & DrawItemState.ComboBoxEdit) != 0;
+            Color surface = isEditPart ? this.BackColor : palette.FlyoutBackground;
+
+            using (SolidBrush brush = new SolidBrush(surface))
+            {
+                graphics.FillRectangle(brush, e.Bounds);
+            }
+
+            if (e.Index < 0 || e.Index >= this.Items.Count)
+                return;
+
+            Rendering.Prepare(graphics);
+            bool isSelected = (e.State & DrawItemState.Selected) != 0 && isEditPart == false;
+            Color fill = Color.Transparent;
+
+            if (isSelected)
+            {
+                RectangleF item = new RectangleF(e.Bounds.X + 2f * scale, e.Bounds.Y + 1f * scale, e.Bounds.Width - 4f * scale, e.Bounds.Height - 2f * scale);
+                fill = palette.SubtleFillSecondary;
+                Rendering.FillRoundedRectangle(graphics, fill, item, Rendering.ControlCornerRadius * scale);
+                Glyphs.DrawSelectionIndicator(graphics, item, this.Enabled, scale);
+            }
+
+            Rectangle textRect = new Rectangle(e.Bounds.X + (int)(isEditPart ? 2f * scale : 12f * scale), e.Bounds.Y, e.Bounds.Width - (int)(16f * scale), e.Bounds.Height);
+            Rendering.DrawText(graphics, this.GetItemText(this.Items[e.Index]), this.Font, textRect, this.Enabled ? palette.TextPrimary : palette.TextDisabled, Rendering.Compose(fill, surface), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+    }
+}

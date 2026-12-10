@@ -1,0 +1,588 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+
+
+
+
+
+namespace LightWinUI3.Gallery
+{
+    internal sealed class PreviewState
+    {
+        public readonly string name;
+        public readonly Action<Control> apply;
+
+
+        public PreviewState(string name, Action<Control> apply)
+        {
+            this.name = name;
+            this.apply = apply;
+        }
+    }
+
+
+    internal sealed class PreviewRow
+    {
+        public readonly string group;
+        public readonly string name;
+        public readonly Size cellSize;
+        public readonly Func<Control> create;
+        public readonly PreviewState[] states;
+        public readonly Func<Control, Bitmap> renderImage;
+
+
+        public PreviewRow(string group, string name, Size cellSize, Func<Control> create, params PreviewState[] states)
+        {
+            this.group = group;
+            this.name = name;
+            this.cellSize = cellSize;
+            this.create = create;
+            this.states = states;
+        }
+
+
+        /* Popups are separate windows that DrawToBitmap can't capture, they render themselves instead. */
+        public PreviewRow(string group, string name, Size cellSize, string stateName, Func<Control, Bitmap> renderImage)
+        {
+            this.group = group;
+            this.name = name;
+            this.cellSize = cellSize;
+            this.create = () => new LightPanel();
+            this.states = new PreviewState[] { new PreviewState(stateName, control => { }) };
+            this.renderImage = renderImage;
+        }
+    }
+
+
+
+
+
+
+    /*
+        * Renders every control in every state into one picture per theme.
+        * Each control is created on a hidden window, put into the requested state and captured with DrawToBitmap, so the sheet shows the real drawing code.
+    */
+    internal static class PreviewSheet
+    {
+        private const int labelWidth = 230;
+        private const int gap = 16;
+        private const int stateHeaderHeight = 22;
+        private const int groupHeaderHeight = 48;
+
+        private static readonly DateTime sampleDate = new DateTime(2026, 12, 10);
+
+
+
+
+
+
+        private static void Force(Control control, VisualState state)
+        {
+            LightControl light = control as LightControl;
+            if (light != null)
+                light.ForcedState = state;
+        }
+
+
+        private static readonly PreviewState rest = new PreviewState("Rest", control => Force(control, VisualState.Rest));
+        private static readonly PreviewState pointerOver = new PreviewState("Pointer over", control => Force(control, VisualState.PointerOver));
+        private static readonly PreviewState pressed = new PreviewState("Pressed", control => Force(control, VisualState.Pressed));
+        private static readonly PreviewState focused = new PreviewState("Keyboard focus", control => { Force(control, VisualState.Rest); ((LightControl)control).ForceFocusVisual = true; });
+        private static readonly PreviewState disabled = new PreviewState("Disabled", control => { Force(control, VisualState.Rest); control.Enabled = false; });
+
+        private static readonly PreviewState[] interactiveStates = new PreviewState[] { rest, pointerOver, pressed, focused, disabled };
+
+
+        private static PreviewState State(string name, Action<Control> apply)
+        {
+            return new PreviewState(name, apply);
+        }
+
+
+        private static T With<T>(T control, Action<T> setup) where T : Control
+        {
+            setup(control);
+            return control;
+        }
+
+
+
+
+
+
+        public static List<PreviewRow> CreateRows()
+        {
+            List<PreviewRow> rows = new List<PreviewRow>();
+            Size small = new Size(170, 56);
+            Size wide = new Size(270, 56);
+
+
+            /* Buttons. */
+            rows.Add(new PreviewRow("Buttons", "Button", small, () => new LightButton { Text = "Button", Size = new Size(120, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Buttons", "Accent button", small, () => new LightButton { Text = "Accent", Style = ButtonStyle.Accent, Size = new Size(120, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Buttons", "Subtle button", small, () => new LightButton { Text = "Subtle", Style = ButtonStyle.Subtle, Size = new Size(120, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Buttons", "Hyperlink button", small, () => new LightHyperlinkButton { Text = "Hyperlink", Size = new Size(120, 32) }, interactiveStates));
+
+
+            /* Toggles. */
+            rows.Add(new PreviewRow("Toggles", "Check box", small, () => new LightCheckBox { Text = "Unchecked", Size = new Size(150, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Toggles", "Check box, checked", small, () => new LightCheckBox { Text = "Checked", Checked = true, Size = new Size(150, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Toggles", "Check box, indeterminate", small, () => new LightCheckBox { Text = "Partly", ThreeState = true, CheckState = CheckState.Indeterminate, Size = new Size(150, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Toggles", "Radio button", small, () => new LightRadioButton { Text = "Option", Size = new Size(150, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Toggles", "Radio button, selected", small, () => new LightRadioButton { Text = "Selected", Checked = true, Size = new Size(150, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Toggles", "Toggle switch", small, () => new LightToggleSwitch { Size = new Size(150, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Toggles", "Toggle switch, on", small, () => new LightToggleSwitch { IsOn = true, Size = new Size(150, 32) }, interactiveStates));
+
+
+            /* Text input. */
+            rows.Add(new PreviewRow("Text input", "Text box", wide, () => new LightTextBox { PlaceholderText = "Placeholder", Size = new Size(240, 32) },
+                rest,
+                pointerOver,
+                State("Focused", control => ((LightControl)control).ForceFocusVisual = true),
+                State("With text", control => control.Text = "Typed text"),
+                disabled));
+
+            rows.Add(new PreviewRow("Text input", "Password box", wide, () => new LightTextBox { UseSystemPasswordChar = true, Text = "password", Size = new Size(240, 32) },
+                rest,
+                State("Focused", control => ((LightControl)control).ForceFocusVisual = true),
+                disabled));
+
+            rows.Add(new PreviewRow("Text input", "Number box", wide, () => new LightNumberBox { Value = 42, Size = new Size(240, 32) },
+                rest,
+                pointerOver,
+                State("Focused", control => ((LightControl)control).ForceFocusVisual = true),
+                disabled));
+
+            rows.Add(new PreviewRow("Text input", "Masked text box", wide, () => new LightMaskedTextBox { Mask = "00/00/0000", Size = new Size(240, 32) },
+                rest,
+                State("Focused", control => ((LightControl)control).ForceFocusVisual = true),
+                disabled));
+
+            rows.Add(new PreviewRow("Text input", "Multiline text box", new Size(270, 120), () => new LightTextBox { Multiline = true, Text = "First line\r\nSecond line", Size = new Size(240, 96) },
+                rest,
+                State("Focused", control => ((LightControl)control).ForceFocusVisual = true),
+                disabled));
+
+            rows.Add(new PreviewRow("Text input", "Rich text box", new Size(270, 120), () => new LightRichTextBox { Text = "Rich text", Size = new Size(240, 96) },
+                rest,
+                State("Focused", control => ((LightControl)control).ForceFocusVisual = true),
+                disabled));
+
+
+            /* Selection. */
+            Func<Control> createComboBox = () =>
+            {
+                LightComboBox comboBox = new LightComboBox { PlaceholderText = "Pick an option", Size = new Size(220, 32) };
+                comboBox.Items.Add("Red");
+                comboBox.Items.Add("Green");
+                comboBox.Items.Add("Blue");
+                return comboBox;
+            };
+
+            rows.Add(new PreviewRow("Selection", "Combo box", new Size(250, 56), createComboBox,
+                State("Placeholder", control => Force(control, VisualState.Rest)),
+                State("Selected", control => { Force(control, VisualState.Rest); ((LightComboBox)control).SelectedIndex = 1; }),
+                State("Pointer over", control => { Force(control, VisualState.PointerOver); ((LightComboBox)control).SelectedIndex = 1; }),
+                State("Pressed", control => { Force(control, VisualState.Pressed); ((LightComboBox)control).SelectedIndex = 1; }),
+                State("Keyboard focus", control => { Force(control, VisualState.Rest); ((LightComboBox)control).SelectedIndex = 1; ((LightControl)control).ForceFocusVisual = true; }),
+                State("Disabled", control => { Force(control, VisualState.Rest); ((LightComboBox)control).SelectedIndex = 1; control.Enabled = false; })));
+
+            rows.Add(new PreviewRow("Selection", "Combo box, open list", new Size(260, 190), "Open, second item pointed at", owner =>
+            {
+                LightComboBox comboBox = (LightComboBox)createComboBox();
+                comboBox.Items.Add("Yellow");
+                owner.Controls.Add(comboBox);
+                comboBox.SelectedIndex = 1;
+                Bitmap image = comboBox.RenderDropDownPreview(2);
+                owner.Controls.Remove(comboBox);
+                comboBox.Dispose();
+                return image;
+            }));
+
+            Func<Control> createEditableComboBox = () =>
+            {
+                LightComboBox comboBox = (LightComboBox)createComboBox();
+                comboBox.IsEditable = true;
+                comboBox.PlaceholderText = "Type or pick a color";
+                return comboBox;
+            };
+
+            rows.Add(new PreviewRow("Selection", "Editable combo box", new Size(250, 56), createEditableComboBox,
+                State("Placeholder", control => Force(control, VisualState.Rest)),
+                State("Pointer over", control => Force(control, VisualState.PointerOver)),
+                State("Focused", control => ((LightControl)control).ForceFocusVisual = true),
+                State("With text", control => control.Text = "Turquoise"),
+                State("Disabled", control => { control.Text = "Green"; control.Enabled = false; })));
+
+            rows.Add(new PreviewRow("Selection", "System combo box", new Size(250, 56), () =>
+            {
+                LightSystemComboBox comboBox = new LightSystemComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Size = new Size(220, 32) };
+                comboBox.Items.AddRange(new object[] { "Red", "Green", "Blue" });
+                comboBox.SelectedIndex = 1;
+                return comboBox;
+            }, rest, disabled));
+
+            rows.Add(new PreviewRow("Selection", "List box", new Size(270, 200), () =>
+            {
+                LightListBox list = new LightListBox { Size = new Size(240, 36 * 5) };
+                list.Items.AddRange(new object[] { "Home", "Documents", "Pictures", "Music", "Videos" });
+                return list;
+            },
+                State("Selected and pointer over", control => { LightListBox list = (LightListBox)control; list.SelectedIndex = 1; list.ForcedHotIndex = 3; }),
+                State("Check boxes", control => { LightListBox list = (LightListBox)control; list.CheckBoxes = true; list.SetItemChecked(0, true); list.SetItemChecked(2, true); list.SelectedIndex = 2; }),
+                State("Disabled", control => { LightListBox list = (LightListBox)control; list.SelectedIndex = 1; list.Enabled = false; })));
+
+            rows.Add(new PreviewRow("Selection", "Date picker", new Size(230, 56), () => new LightDatePicker { Value = sampleDate, Size = new Size(200, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Selection", "Time picker", new Size(270, 56), () => new LightTimePicker { Time = new TimeSpan(14, 30, 0), Size = new Size(240, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Selection", "Calendar", new Size(320, 352), () => new LightCalendar { SelectedDate = sampleDate.AddDays(3), Size = new Size(296, 328) },
+                State("Selected and pointer over", control => ((LightCalendar)control).ForcedHotDate = sampleDate.AddDays(8)),
+                disabled));
+
+
+            /* Ranges. */
+            rows.Add(new PreviewRow("Ranges", "Slider", new Size(230, 56), () => new LightSlider { Value = 40, Size = new Size(200, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Ranges", "Slider with ticks", new Size(230, 56), () => new LightSlider { Value = 70, TickFrequency = 10, Size = new Size(200, 32) }, rest, disabled));
+            rows.Add(new PreviewRow("Ranges", "Progress bar", new Size(230, 40), () => new LightProgressBar { Size = new Size(200, 4) },
+                State("Empty", control => { }),
+                State("40%", control => ((LightProgressBar)control).Value = 40),
+                State("Paused", control => { ((LightProgressBar)control).Value = 60; ((LightProgressBar)control).State = ProgressState.Paused; }),
+                State("Error", control => { ((LightProgressBar)control).Value = 80; ((LightProgressBar)control).State = ProgressState.Error; }),
+                State("Indeterminate", control => { ((LightProgressBar)control).ForcedPhase = 0.35f; ((LightProgressBar)control).IsIndeterminate = true; }),
+                State("Disabled", control => { ((LightProgressBar)control).Value = 40; control.Enabled = false; })));
+            rows.Add(new PreviewRow("Ranges", "Progress ring", new Size(80, 64), () => new LightProgressRing { Size = new Size(32, 32) },
+                State("Indeterminate", control => ((LightProgressRing)control).ForcedPhase = 0.3f),
+                State("65%", control => { ((LightProgressRing)control).IsIndeterminate = false; ((LightProgressRing)control).Value = 65; }),
+                State("Disabled", control => { ((LightProgressRing)control).ForcedPhase = 0.3f; control.Enabled = false; })));
+            rows.Add(new PreviewRow("Ranges", "Scroll bar", new Size(200, 184), () => new LightScrollBar { Size = new Size(16, 160), Value = 30 },
+                State("Rest", control => Force(control, VisualState.Rest)),
+                State("Pointer over", control => Force(control, VisualState.PointerOver)),
+                State("Horizontal", control => { LightScrollBar scrollBar = (LightScrollBar)control; scrollBar.Orientation = Orientation.Horizontal; scrollBar.Size = new Size(160, 16); Force(control, VisualState.Rest); }),
+                State("Horizontal, pointer over", control => { LightScrollBar scrollBar = (LightScrollBar)control; scrollBar.Orientation = Orientation.Horizontal; scrollBar.Size = new Size(160, 16); Force(control, VisualState.PointerOver); })));
+
+
+            /* Containers. */
+            rows.Add(new PreviewRow("Containers", "Card", new Size(360, 170), () =>
+            {
+                LightCard card = new LightCard { Header = "General", Size = new Size(320, 140) };
+                card.Controls.Add(new LightLabel { Text = "Cards group related settings.", Location = new Point(16, 56) });
+                card.Controls.Add(new LightToggleSwitch { IsOn = true, Location = new Point(16, 84), Size = new Size(150, 32) });
+                return card;
+            }, rest, disabled));
+
+            rows.Add(new PreviewRow("Containers", "Expander", new Size(360, 170), () =>
+            {
+                LightExpander expander = new LightExpander { Header = "Advanced options", Size = new Size(320, 140) };
+                expander.Controls.Add(new LightCheckBox { Text = "Show hidden files", Location = new Point(16, 64), Size = new Size(200, 32) });
+                return expander;
+            },
+                State("Expanded", control => { }),
+                State("Collapsed", control => ((LightExpander)control).IsExpanded = false)));
+
+            rows.Add(new PreviewRow("Containers", "Info bar", new Size(500, 72), () => new LightInfoBar { Title = "Title", Message = "A short message about something.", Size = new Size(470, 48) },
+                State("Informational", control => { }),
+                State("Success", control => ((LightInfoBar)control).Severity = InfoBarSeverity.Success),
+                State("Warning", control => ((LightInfoBar)control).Severity = InfoBarSeverity.Warning),
+                State("Error", control => ((LightInfoBar)control).Severity = InfoBarSeverity.Error)));
+
+            rows.Add(new PreviewRow("Containers", "Tab control", new Size(380, 170), () =>
+            {
+                LightTabControl tabs = new LightTabControl { Size = new Size(350, 140) };
+                tabs.TabPages.Add("General");
+                tabs.TabPages.Add("Display");
+                tabs.TabPages.Add("About");
+                tabs.TabPages[0].Controls.Add(new LightLabel { Text = "Page content", Location = new Point(12, 12) });
+                return tabs;
+            }, rest));
+
+            rows.Add(new PreviewRow("Containers", "Split container", new Size(380, 150), () =>
+            {
+                LightSplitContainer split = new LightSplitContainer { Size = new Size(350, 120), SplitterDistance = 140 };
+                split.Panel1.Controls.Add(new LightLabel { Text = "Left", Location = new Point(12, 12) });
+                split.Panel2.Controls.Add(new LightLabel { Text = "Right", Location = new Point(12, 12) });
+                return split;
+            }, rest));
+
+
+            /* Text. */
+            rows.Add(new PreviewRow("Text", "Type ramp", new Size(560, 300), () =>
+            {
+                FlowLayoutPanel stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Size = new Size(540, 280), BackColor = Color.Transparent };
+                foreach (TextStyle style in new TextStyle[] { TextStyle.Caption, TextStyle.Body, TextStyle.BodyStrong, TextStyle.BodyLarge, TextStyle.Subtitle, TextStyle.Title })
+                    stack.Controls.Add(new LightLabel { Text = style.ToString(), TextStyle = style });
+
+                return stack;
+            }, rest));
+
+            rows.Add(new PreviewRow("Text", "Text colors", new Size(560, 60), () =>
+            {
+                FlowLayoutPanel line = new FlowLayoutPanel { Size = new Size(540, 32), BackColor = Color.Transparent };
+                foreach (TextLevel level in new TextLevel[] { TextLevel.Primary, TextLevel.Secondary, TextLevel.Tertiary, TextLevel.Disabled, TextLevel.Accent })
+                    line.Controls.Add(new LightLabel { Text = level.ToString(), TextLevel = level, Margin = new Padding(0, 0, 24, 0) });
+
+                return line;
+            }, rest));
+
+
+            /* Data. */
+            rows.Add(new PreviewRow("Data", "List view", new Size(460, 190), () =>
+            {
+                LightListView list = new LightListView { Size = new Size(430, 160) };
+                list.Columns.Add("Name", 160);
+                list.Columns.Add("Type", 120);
+                list.Columns.Add("Size", 100, HorizontalAlignment.Right);
+                list.Items.Add(new ListViewItem(new string[] { "Report.docx", "Document", "24 KB" }));
+                list.Items.Add(new ListViewItem(new string[] { "Photo.png", "Image", "2.1 MB" }));
+                list.Items.Add(new ListViewItem(new string[] { "Notes.txt", "Text", "3 KB" }));
+                list.Items[1].Selected = true;
+                return list;
+            }, rest, disabled));
+
+            rows.Add(new PreviewRow("Data", "Tree view", new Size(300, 210), () =>
+            {
+                LightTreeView tree = new LightTreeView { Size = new Size(270, 180) };
+                TreeNode root = tree.Nodes.Add("Project");
+                root.Nodes.Add("Source");
+                TreeNode assets = root.Nodes.Add("Assets");
+                assets.Nodes.Add("Icons");
+                tree.Nodes.Add("Settings").Nodes.Add("Hidden");
+                root.Expand();
+                tree.SelectedNode = assets;
+                return tree;
+            }, rest, disabled));
+
+            rows.Add(new PreviewRow("Data", "Data grid view", new Size(460, 190), () =>
+            {
+                LightDataGridView grid = new LightDataGridView { Size = new Size(430, 160), AllowUserToAddRows = false };
+                grid.Columns.Add("Name", "Name");
+                grid.Columns.Add("Type", "Type");
+                grid.Columns.Add("Size", "Size");
+                grid.Rows.Add("Budget.xlsx", "Spreadsheet", "48 KB");
+                grid.Rows.Add("Holiday.jpg", "Image", "3.4 MB");
+                grid.Rows.Add("Notes.txt", "Text", "2 KB");
+                return grid;
+            }, rest));
+
+
+            /* Menus. */
+            rows.Add(new PreviewRow("Menus", "Menu strip", new Size(380, 56), () =>
+            {
+                LightMenuStrip menu = new LightMenuStrip { Dock = DockStyle.None, Size = new Size(350, 32) };
+                menu.Items.Add("File");
+                menu.Items.Add("Edit");
+                menu.Items.Add("View");
+                return menu;
+            }, rest));
+
+            rows.Add(new PreviewRow("Menus", "Tool strip", new Size(380, 56), () =>
+            {
+                LightToolStrip toolStrip = new LightToolStrip { Dock = DockStyle.None, Size = new Size(350, 32) };
+                toolStrip.Items.Add(new ToolStripButton("Open"));
+                toolStrip.Items.Add(new ToolStripButton("Save") { Checked = true });
+                toolStrip.Items.Add(new ToolStripSeparator());
+                toolStrip.Items.Add(new ToolStripDropDownButton("More"));
+                return toolStrip;
+            }, rest));
+
+            rows.Add(new PreviewRow("Menus", "Status strip", new Size(380, 56), () =>
+            {
+                LightStatusStrip statusStrip = new LightStatusStrip { Dock = DockStyle.None, Size = new Size(350, 26) };
+                statusStrip.Items.Add(new ToolStripStatusLabel("Ready"));
+                statusStrip.Items.Add(new ToolStripStatusLabel("12 items"));
+                return statusStrip;
+            }, rest));
+
+            rows.Add(new PreviewRow("Menus", "Context menu", new Size(300, 300), "Open, second item pointed at", owner =>
+            {
+                using (LightContextMenu menu = new LightContextMenu())
+                {
+                    menu.Items.Add("Cut").ShortcutText = "Ctrl+X";
+                    menu.Items.Add("Copy").ShortcutText = "Ctrl+C";
+                    menu.Items.Add("Paste").ShortcutText = "Ctrl+V";
+                    menu.Items.AddSeparator();
+                    menu.Items.Add("Word wrap").Checked = true;
+
+                    LightMenuItem sort = menu.Items.Add("Sort by");
+                    sort.Items.Add("Name");
+                    sort.Items.Add("Date");
+
+                    LightMenuItem disabledItem = menu.Items.Add("Properties");
+                    disabledItem.Enabled = false;
+                    return menu.RenderPreview(owner, 1);
+                }
+            }));
+
+            rows.Add(new PreviewRow("Menus", "Tool tip", new Size(380, 80), "Shown", owner => LightToolTip.RenderPreview(owner, "Renders every control in every state.")));
+
+            return rows;
+        }
+
+
+
+
+
+
+        public static void ExportAll(string folder)
+        {
+            ThemeMode previousMode = Theme.Mode;
+
+            try
+            {
+                foreach (ThemeMode mode in new ThemeMode[] { ThemeMode.Dark, ThemeMode.Light })
+                {
+                    Theme.Mode = mode;
+                    using (Bitmap sheet = Render())
+                    {
+                        sheet.Save(Path.Combine(folder, "PreviewSheet_" + mode + ".png"), ImageFormat.Png);
+                    }
+                }
+            }
+            finally
+            {
+                Theme.Mode = previousMode;
+            }
+        }
+
+
+        public static Bitmap Render()
+        {
+            List<PreviewRow> rows = CreateRows();
+            Palette palette = Theme.Palette;
+            bool wasAnimating = Animator.IsEnabled;
+            Animator.IsEnabled = false;
+
+            using (LightForm host = new LightForm())
+            {
+                host.FormBorderStyle = FormBorderStyle.None;
+                host.ShowInTaskbar = false;
+                host.StartPosition = FormStartPosition.Manual;
+                host.Location = new Point(-32000, -32000);
+                host.Size = new Size(1200, 900);
+                host.Show();
+
+                float scale = host.DeviceDpi / 96f;
+                Func<int, int> dip = value => (int)Math.Round(value * scale);
+
+                int rowsWidth = rows.Max(row => row.states.Length * (dip(row.cellSize.Width) + dip(gap)));
+                int width = dip(labelWidth) + rowsWidth + dip(gap);
+                int height = dip(gap);
+                string lastGroup = null;
+
+                foreach (PreviewRow row in rows)
+                {
+                    if (row.group != lastGroup)
+                    {
+                        height += dip(groupHeaderHeight);
+                        lastGroup = row.group;
+                    }
+
+                    height += dip(stateHeaderHeight) + dip(row.cellSize.Height) + dip(gap);
+                }
+
+                Bitmap sheet = new Bitmap(width, height);
+                using (Graphics graphics = Graphics.FromImage(sheet))
+                {
+                    graphics.Clear(palette.SolidBackgroundBase);
+
+                    Font groupFont = Typography.GetFont(TextStyle.Subtitle);
+                    Font labelFont = Typography.GetFont(TextStyle.BodyStrong);
+                    Font stateFont = Typography.GetFont(TextStyle.Caption);
+                    Color background = palette.SolidBackgroundBase;
+
+                    int y = dip(gap);
+                    lastGroup = null;
+
+                    foreach (PreviewRow row in rows)
+                    {
+                        if (row.group != lastGroup)
+                        {
+                            Rendering.DrawText(graphics, row.group, groupFont, new Rectangle(dip(gap), y, width, dip(groupHeaderHeight)), palette.TextPrimary, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                            y += dip(groupHeaderHeight);
+                            lastGroup = row.group;
+                        }
+
+                        int cellWidth = dip(row.cellSize.Width);
+                        int cellHeight = dip(row.cellSize.Height);
+                        Rendering.DrawText(graphics, row.name, labelFont, new Rectangle(dip(gap), y + dip(stateHeaderHeight), dip(labelWidth) - dip(gap) * 2, cellHeight), palette.TextPrimary, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+
+                        for (int i = 0; i < row.states.Length; i++)
+                        {
+                            int x = dip(labelWidth) + i * (cellWidth + dip(gap));
+                            Rendering.DrawText(graphics, row.states[i].name, stateFont, new Rectangle(x, y, cellWidth, dip(stateHeaderHeight)), palette.TextSecondary, background, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+
+                            Rectangle cellBounds = new Rectangle(x, y + dip(stateHeaderHeight), cellWidth, cellHeight);
+
+                            if (row.renderImage != null)
+                                RenderImageCell(host, graphics, row, cellBounds, scale);
+                            else
+                                RenderCell(host, graphics, row, row.states[i], cellBounds, scale);
+                        }
+
+                        y += dip(stateHeaderHeight) + cellHeight + dip(gap);
+                    }
+                }
+
+                host.Hide();
+                Animator.IsEnabled = wasAnimating;
+                return sheet;
+            }
+        }
+
+
+        private static void RenderImageCell(Form host, Graphics graphics, PreviewRow row, Rectangle bounds, float scale)
+        {
+            try
+            {
+                using (Bitmap image = row.renderImage(host))
+                {
+                    graphics.DrawImage(image, bounds.X, bounds.Y + Math.Max(0, (bounds.Height - image.Height) / 2), image.Width, image.Height);
+                }
+            }
+            catch (Exception ex)
+            {
+                TextRenderer.DrawText(graphics, ex.GetType().Name + ": " + ex.Message, Typography.GetFont(TextStyle.Caption), bounds, Theme.Palette.Critical, TextFormatFlags.WordBreak);
+            }
+        }
+
+
+        private static void RenderCell(Form host, Graphics graphics, PreviewRow row, PreviewState state, Rectangle bounds, float scale)
+        {
+            LightPanel cell = new LightPanel();
+            cell.Size = bounds.Size;
+            host.Controls.Add(cell);
+
+            try
+            {
+                Control control = row.create();
+                control.Size = new Size((int)Math.Round(control.Width * scale), (int)Math.Round(control.Height * scale));
+                cell.Controls.Add(control);
+                state.apply(control);
+                control.Location = new Point((int)Math.Round(12 * scale), Math.Max(0, (cell.Height - control.Height) / 2));
+
+                cell.CreateControl();
+                cell.PerformLayout();
+                Application.DoEvents();
+
+                using (Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height))
+                {
+                    cell.DrawToBitmap(bitmap, new Rectangle(0, 0, bounds.Width, bounds.Height));
+                    graphics.DrawImage(bitmap, bounds.Location);
+                }
+            }
+            catch (Exception ex)
+            {
+                TextRenderer.DrawText(graphics, ex.GetType().Name + ": " + ex.Message, Typography.GetFont(TextStyle.Caption), bounds, Theme.Palette.Critical, TextFormatFlags.WordBreak);
+            }
+            finally
+            {
+                host.Controls.Remove(cell);
+                cell.Dispose();
+            }
+        }
+    }
+}

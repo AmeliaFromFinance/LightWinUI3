@@ -1,0 +1,852 @@
+﻿using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.Windows.Forms;
+
+
+
+
+
+
+namespace LightWinUI3
+{
+    public enum SurfaceLevel
+    {
+        Base,
+        Secondary,
+        Tertiary,
+        Layer,
+    }
+
+
+
+
+
+
+    /* A plain background panel in one of the window background colors. */
+    [ToolboxBitmap(typeof(Panel))]
+    public class LightPanel : Panel, ILightSurface
+    {
+        private SurfaceLevel level = SurfaceLevel.Base;
+
+
+        [Category("Appearance")]
+        [Description("Base is the window background, Layer the slightly lighter area behind page content.")]
+        [DefaultValue(SurfaceLevel.Base)]
+        public SurfaceLevel Level
+        {
+            get { return this.level; }
+            set
+            {
+                this.level = value;
+                this.ApplyColors();
+            }
+        }
+
+
+        [Browsable(false)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public override Color BackColor
+        {
+            get { return base.BackColor; }
+            set { base.BackColor = value; }
+        }
+
+
+        public LightPanel()
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+            this.ApplyColors();
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            Theme.ApplyNativeTheme(this);
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ApplyColors();
+        }
+
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Theme.ApplyNativeTheme(this);
+        }
+
+
+        public Color SurfaceColor
+        {
+            get
+            {
+                Palette palette = Theme.Palette;
+                switch (this.level)
+                {
+                    case SurfaceLevel.Secondary:
+                        return palette.SolidBackgroundSecondary;
+                    case SurfaceLevel.Tertiary:
+                        return palette.SolidBackgroundTertiary;
+                    case SurfaceLevel.Layer:
+                        return Rendering.Compose(palette.LayerFill, palette.SolidBackgroundBase);
+                    default:
+                        return palette.SolidBackgroundBase;
+                }
+            }
+        }
+
+
+        private void ApplyColors()
+        {
+            this.BackColor = this.SurfaceColor;
+            this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.BackColor);
+            this.Invalidate(true);
+        }
+    }
+
+
+
+
+
+
+    /* GroupBox in the WinUI card look: a rounded, slightly raised area with an optional header. */
+    [ToolboxBitmap(typeof(GroupBox))]
+    public class LightCard : Panel, ILightSurface
+    {
+        private string header = "";
+        private TextStyle headerStyle = TextStyle.Subtitle;
+
+
+        [Category("Appearance")]
+        [Description("Title shown at the top of the card, leave empty for none.")]
+        [DefaultValue("")]
+        [Localizable(true)]
+        public string Header
+        {
+            get { return this.header; }
+            set
+            {
+                this.header = value ?? "";
+                this.PerformLayout();
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Text style of the header.")]
+        [DefaultValue(TextStyle.Subtitle)]
+        public TextStyle HeaderStyle
+        {
+            get { return this.headerStyle; }
+            set
+            {
+                this.headerStyle = value;
+                this.PerformLayout();
+                this.Invalidate();
+            }
+        }
+
+
+        [Browsable(false)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public override Color BackColor
+        {
+            get { return base.BackColor; }
+            set { base.BackColor = value; }
+        }
+
+
+        public LightCard()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            this.BackColor = Color.Transparent;
+            this.Padding = new Padding(16);
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override Size DefaultSize
+        {
+            get { return new Size(320, 200); }
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.SurfaceColor);
+            this.Invalidate(true);
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.SurfaceColor);
+        }
+
+
+        protected float ScaleFactor
+        {
+            get { return this.DeviceDpi / 96f; }
+        }
+
+
+        public Color SurfaceColor
+        {
+            get { return Rendering.Compose(Theme.Palette.CardBackground, Rendering.GetSurfaceColor(this.Parent)); }
+        }
+
+
+        /* Height taken by the header, children are laid out below it. */
+        protected virtual int HeaderHeight
+        {
+            get
+            {
+                if (this.header.Length == 0)
+                    return 0;
+
+                return Rendering.MeasureText(this.header, Typography.GetFont(this.headerStyle)).Height + (int)Math.Round(12 * this.ScaleFactor);
+            }
+        }
+
+
+        public override Rectangle DisplayRectangle
+        {
+            get
+            {
+                Rectangle rect = base.DisplayRectangle;
+                int header = this.HeaderHeight;
+                return new Rectangle(rect.X, rect.Y + header, rect.Width, Math.Max(0, rect.Height - header));
+            }
+        }
+
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics graphics = e.Graphics;
+            Rendering.Prepare(graphics);
+
+            Palette palette = Theme.Palette;
+            float scale = this.ScaleFactor;
+            RectangleF bounds = new RectangleF(0f, 0f, this.Width, this.Height);
+            float radius = Rendering.OverlayCornerRadius * scale;
+
+            Rendering.FillRoundedRectangle(graphics, palette.CardBackground, bounds, radius);
+            Rendering.DrawRoundedRectangle(graphics, palette.CardStroke, bounds, radius, Math.Max(1f, scale));
+
+            this.PaintHeader(graphics);
+            base.OnPaint(e);
+        }
+
+
+        protected virtual void PaintHeader(Graphics graphics)
+        {
+            if (this.header.Length == 0)
+                return;
+
+            Rectangle headerRect = new Rectangle(this.Padding.Left, this.Padding.Top, this.Width - this.Padding.Horizontal, this.HeaderHeight);
+            Rendering.DrawText(graphics, this.header, Typography.GetFont(this.headerStyle), headerRect, this.Enabled ? Theme.Palette.TextPrimary : Theme.Palette.TextDisabled, this.SurfaceColor, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+
+
+
+
+
+    /* A card whose content folds away behind its header. */
+    [ToolboxBitmap(typeof(GroupBox))]
+    public class LightExpander : LightCard
+    {
+        private bool isExpanded = true;
+        private int expandedHeight = 200;
+        private bool isHeaderHot = false;
+        private bool isHeaderPressed = false;
+
+
+        [Category("Appearance")]
+        [Description("Whether the content is shown.")]
+        [DefaultValue(true)]
+        public bool IsExpanded
+        {
+            get { return this.isExpanded; }
+            set
+            {
+                if (this.isExpanded == value)
+                    return;
+
+                if (value == false)
+                    this.expandedHeight = this.Height;
+
+                this.isExpanded = value;
+                this.Height = value ? this.expandedHeight : this.CollapsedHeight;
+                this.Invalidate();
+                this.OnExpandedChanged(EventArgs.Empty);
+            }
+        }
+
+
+        [Category("Behavior")]
+        public event EventHandler ExpandedChanged;
+
+
+        public LightExpander()
+        {
+            this.HeaderStyle = TextStyle.Body;
+            this.Header = "Expander";
+            this.Cursor = Cursors.Default;
+        }
+
+
+        protected virtual void OnExpandedChanged(EventArgs e)
+        {
+            EventHandler handler = this.ExpandedChanged;
+            if (handler != null)
+                handler(this, e);
+        }
+
+
+        private int CollapsedHeight
+        {
+            get { return (int)Math.Round(48 * this.ScaleFactor); }
+        }
+
+
+        protected override int HeaderHeight
+        {
+            get { return this.CollapsedHeight - this.Padding.Top + (int)Math.Round(8 * this.ScaleFactor); }
+        }
+
+
+        private Rectangle HeaderBounds
+        {
+            get { return new Rectangle(0, 0, this.Width, this.CollapsedHeight); }
+        }
+
+
+        protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
+        {
+            if (this.isExpanded == false)
+                height = this.CollapsedHeight;
+
+            base.SetBoundsCore(x, y, width, height, specified);
+        }
+
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+
+            bool isHot = this.HeaderBounds.Contains(e.Location);
+            if (isHot != this.isHeaderHot)
+            {
+                this.isHeaderHot = isHot;
+                this.Invalidate(this.HeaderBounds);
+            }
+        }
+
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            this.isHeaderHot = false;
+            this.isHeaderPressed = false;
+            this.Invalidate(this.HeaderBounds);
+        }
+
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+
+            if (e.Button == MouseButtons.Left && this.HeaderBounds.Contains(e.Location))
+            {
+                this.isHeaderPressed = true;
+                this.Invalidate(this.HeaderBounds);
+            }
+        }
+
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+
+            if (this.isHeaderPressed && this.HeaderBounds.Contains(e.Location))
+                this.IsExpanded = !this.isExpanded;
+
+            this.isHeaderPressed = false;
+            this.Invalidate(this.HeaderBounds);
+        }
+
+
+        protected override void PaintHeader(Graphics graphics)
+        {
+            Palette palette = Theme.Palette;
+            float scale = this.ScaleFactor;
+            Rectangle header = this.HeaderBounds;
+
+            Color fill = this.isHeaderPressed ? palette.SubtleFillTertiary : this.isHeaderHot ? palette.SubtleFillSecondary : Color.Transparent;
+            Rendering.FillRoundedRectangle(graphics, fill, new RectangleF(header.X, header.Y, header.Width, header.Height), Rendering.OverlayCornerRadius * scale);
+
+            if (this.isExpanded)
+            {
+                using (Pen pen = new Pen(palette.CardStroke, Math.Max(1f, scale)))
+                {
+                    graphics.DrawLine(pen, 0, header.Bottom, this.Width, header.Bottom);
+                }
+            }
+
+            Color background = Rendering.Compose(fill, this.SurfaceColor);
+            Rectangle textRect = new Rectangle(this.Padding.Left, 0, this.Width - this.Padding.Horizontal - (int)(32 * scale), header.Height);
+            Rendering.DrawText(graphics, this.Header, Typography.GetFont(this.HeaderStyle), textRect, this.Enabled ? palette.TextPrimary : palette.TextDisabled, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+
+            PointF center = new PointF(this.Width - 24f * scale, header.Height / 2f);
+            Rendering.DrawChevron(graphics, center, 10f * scale, this.isExpanded ? ChevronDirection.Up : ChevronDirection.Down, Rendering.Compose(palette.TextSecondary, background), 1.2f * scale);
+        }
+    }
+
+
+
+
+
+
+    public enum TextLevel
+    {
+        Primary,
+        Secondary,
+        Tertiary,
+        Disabled,
+        Accent,
+    }
+
+
+
+
+
+
+    /* Label with the WinUI type ramp and text colors. */
+    [ToolboxBitmap(typeof(Label))]
+    public class LightLabel : Label
+    {
+        private TextStyle textStyle = TextStyle.Inherit;
+        private TextLevel textLevel = TextLevel.Primary;
+
+
+        [Category("Appearance")]
+        [Description("A style of the WinUI type ramp, Inherit uses the Font property.")]
+        [DefaultValue(TextStyle.Inherit)]
+        public TextStyle TextStyle
+        {
+            get { return this.textStyle; }
+            set
+            {
+                this.textStyle = value;
+                this.AdjustSize();
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Primary for most text, Secondary and Tertiary for less important text, Accent for highlighted text.")]
+        [DefaultValue(TextLevel.Primary)]
+        public TextLevel TextLevel
+        {
+            get { return this.textLevel; }
+            set
+            {
+                this.textLevel = value;
+                this.Invalidate();
+            }
+        }
+
+
+        public LightLabel()
+        {
+            SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer, true);
+            this.BackColor = Color.Transparent;
+            this.AutoSize = true;
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.Invalidate();
+        }
+
+
+        private Font EffectiveFont
+        {
+            get { return this.textStyle == TextStyle.Inherit ? this.Font : Typography.GetFont(this.textStyle); }
+        }
+
+
+        private void AdjustSize()
+        {
+            if (this.AutoSize)
+                this.Size = this.GetPreferredSize(Size.Empty);
+        }
+
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            Size constraint = proposedSize.Width > 1 && this.AutoSize == false ? new Size(proposedSize.Width, int.MaxValue) : Size.Empty;
+
+            if (constraint != Size.Empty)
+                flags |= TextFormatFlags.WordBreak;
+
+            string text = string.IsNullOrEmpty(this.Text) ? " " : this.Text;
+            Size size = TextRenderer.MeasureText(text, this.EffectiveFont, constraint, flags);
+            return new Size(size.Width + this.Padding.Horizontal, size.Height + this.Padding.Vertical);
+        }
+
+
+        private Color GetTextColor()
+        {
+            Palette palette = Theme.Palette;
+
+            if (this.Enabled == false)
+                return palette.TextDisabled;
+
+            switch (this.textLevel)
+            {
+                case TextLevel.Secondary:
+                    return palette.TextSecondary;
+                case TextLevel.Tertiary:
+                    return palette.TextTertiary;
+                case TextLevel.Disabled:
+                    return palette.TextDisabled;
+                case TextLevel.Accent:
+                    return palette.AccentTextPrimary;
+                default:
+                    return palette.TextPrimary;
+            }
+        }
+
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            TextFormatFlags flags = TextFormatFlags.NoPadding;
+            ContentAlignment align = this.TextAlign;
+
+            if (align == ContentAlignment.TopCenter || align == ContentAlignment.MiddleCenter || align == ContentAlignment.BottomCenter)
+                flags |= TextFormatFlags.HorizontalCenter;
+            else if (align == ContentAlignment.TopRight || align == ContentAlignment.MiddleRight || align == ContentAlignment.BottomRight)
+                flags |= TextFormatFlags.Right;
+
+            if (align == ContentAlignment.MiddleLeft || align == ContentAlignment.MiddleCenter || align == ContentAlignment.MiddleRight)
+                flags |= TextFormatFlags.VerticalCenter;
+            else if (align == ContentAlignment.BottomLeft || align == ContentAlignment.BottomCenter || align == ContentAlignment.BottomRight)
+                flags |= TextFormatFlags.Bottom;
+
+            if (this.AutoSize == false)
+                flags |= TextFormatFlags.WordBreak;
+
+            if (this.AutoEllipsis)
+                flags |= TextFormatFlags.EndEllipsis;
+
+            if (this.UseMnemonic == false)
+                flags |= TextFormatFlags.NoPrefix;
+
+            Rectangle bounds = new Rectangle(this.Padding.Left, this.Padding.Top, this.Width - this.Padding.Horizontal, this.Height - this.Padding.Vertical);
+            TextRenderer.DrawText(e.Graphics, this.Text, this.EffectiveFont, bounds, Rendering.Compose(this.GetTextColor(), Rendering.GetSurfaceColor(this.Parent)), flags);
+        }
+    }
+
+
+
+
+
+
+    public enum InfoBarSeverity
+    {
+        Informational,
+        Success,
+        Warning,
+        Error,
+    }
+
+
+
+
+
+
+    /* A message strip for status and errors inside a page, like the WinUI InfoBar. */
+    [ToolboxBitmap(typeof(Label))]
+    public class LightInfoBar : LightControl
+    {
+        private InfoBarSeverity severity = InfoBarSeverity.Informational;
+        private string title = "";
+        private string message = "";
+        private bool isClosable = true;
+        private bool isCloseHot = false;
+        private bool isClosePressed = false;
+
+
+        [Category("Appearance")]
+        [DefaultValue(InfoBarSeverity.Informational)]
+        public InfoBarSeverity Severity
+        {
+            get { return this.severity; }
+            set
+            {
+                this.severity = value;
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Bold text at the start of the bar.")]
+        [DefaultValue("")]
+        [Localizable(true)]
+        public string Title
+        {
+            get { return this.title; }
+            set
+            {
+                this.title = value ?? "";
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("The message shown after the title.")]
+        [DefaultValue("")]
+        [Localizable(true)]
+        public string Message
+        {
+            get { return this.message; }
+            set
+            {
+                this.message = value ?? "";
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Behavior")]
+        [Description("Whether the bar shows a close button, closing hides it.")]
+        [DefaultValue(true)]
+        public bool IsClosable
+        {
+            get { return this.isClosable; }
+            set
+            {
+                this.isClosable = value;
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Behavior")]
+        public event EventHandler Closed;
+
+
+        public LightInfoBar()
+        {
+            SetStyle(ControlStyles.Selectable, false);
+            this.TabStop = false;
+        }
+
+
+        protected override Size DefaultSize
+        {
+            get { return new Size(480, 48); }
+        }
+
+
+        private Rectangle CloseBounds
+        {
+            get
+            {
+                int size = this.DipInt(32);
+                return new Rectangle(this.Width - size - this.DipInt(8), (this.Height - size) / 2, size, size);
+            }
+        }
+
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+
+            bool isHot = this.isClosable && this.CloseBounds.Contains(e.Location);
+            if (isHot != this.isCloseHot)
+            {
+                this.isCloseHot = isHot;
+                this.Invalidate();
+            }
+        }
+
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            this.isCloseHot = false;
+            this.isClosePressed = false;
+            this.Invalidate();
+        }
+
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            this.isClosePressed = this.isCloseHot;
+            this.Invalidate();
+        }
+
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+
+            if (this.isClosePressed && this.CloseBounds.Contains(e.Location))
+            {
+                this.Visible = false;
+
+                EventHandler handler = this.Closed;
+                if (handler != null)
+                    handler(this, EventArgs.Empty);
+            }
+
+            this.isClosePressed = false;
+            this.Invalidate();
+        }
+
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics graphics = e.Graphics;
+            Rendering.Prepare(graphics);
+
+            Palette palette = this.Palette;
+            RectangleF bounds = new RectangleF(0f, 0f, this.Width, this.Height);
+            float radius = this.Dip(Rendering.ControlCornerRadius);
+
+            Color background;
+            Color iconColor;
+            switch (this.severity)
+            {
+                case InfoBarSeverity.Success:
+                    background = palette.SuccessBackground;
+                    iconColor = palette.Success;
+                    break;
+                case InfoBarSeverity.Warning:
+                    background = palette.CautionBackground;
+                    iconColor = palette.Caution;
+                    break;
+                case InfoBarSeverity.Error:
+                    background = palette.CriticalBackground;
+                    iconColor = palette.Critical;
+                    break;
+                default:
+                    background = palette.AttentionBackground;
+                    iconColor = palette.AccentDefault;
+                    break;
+            }
+
+            Rendering.FillRoundedRectangle(graphics, background, bounds, radius);
+            Rendering.DrawRoundedRectangle(graphics, palette.CardStroke, bounds, radius, Math.Max(1f, this.ScaleFactor));
+
+            Color surface = Rendering.Compose(background, this.SurfaceColor);
+            PointF iconCenter = new PointF(this.Dip(24f), this.Height / 2f);
+            float iconRadius = this.Dip(8f);
+            Rendering.FillCircle(graphics, iconColor, iconCenter, iconRadius);
+            this.PaintSeverityGlyph(graphics, iconCenter, Rendering.Compose(palette.TextOnAccentPrimary, iconColor));
+
+            int x = this.DipInt(48);
+            int right = this.isClosable ? this.CloseBounds.Left - this.DipInt(8) : this.Width - this.DipInt(16);
+            Font titleFont = Typography.GetFont(TextStyle.BodyStrong);
+            TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+
+            if (this.title.Length > 0)
+            {
+                Size titleSize = Rendering.MeasureText(this.title, titleFont);
+                Rendering.DrawText(graphics, this.title, titleFont, new Rectangle(x, 0, Math.Max(0, right - x), this.Height), palette.TextPrimary, surface, flags);
+                x += titleSize.Width + this.DipInt(12);
+            }
+
+            if (x < right)
+                Rendering.DrawText(graphics, this.message, this.Font, new Rectangle(x, 0, right - x, this.Height), palette.TextPrimary, surface, flags);
+
+            if (this.isClosable)
+            {
+                Rectangle close = this.CloseBounds;
+                Color closeFill = this.isClosePressed ? palette.SubtleFillTertiary : this.isCloseHot ? palette.SubtleFillSecondary : Color.Transparent;
+                Rendering.FillRoundedRectangle(graphics, closeFill, close, radius);
+
+                PointF center = new PointF(close.X + close.Width / 2f, close.Y + close.Height / 2f);
+                Rendering.DrawCross(graphics, center, this.Dip(8f), Rendering.Compose(palette.TextPrimary, Rendering.Compose(closeFill, surface)), this.Dip(1.2f));
+            }
+        }
+
+
+        private void PaintSeverityGlyph(Graphics graphics, PointF center, Color color)
+        {
+            float width = this.Dip(1.5f);
+
+            switch (this.severity)
+            {
+                case InfoBarSeverity.Success:
+                    float size = this.Dip(16f);
+                    Rendering.DrawCheckMark(graphics, new RectangleF(center.X - size / 2f, center.Y - size / 2f, size, size), color, width);
+                    break;
+
+                case InfoBarSeverity.Error:
+                    Rendering.DrawCross(graphics, center, this.Dip(6f), color, width);
+                    break;
+
+                default:
+                    /* An "i" for information, an "!" for warnings: the same stroke and dot, flipped. */
+                    bool isWarning = this.severity == InfoBarSeverity.Warning;
+                    float direction = isWarning ? 1f : -1f;
+                    using (Pen pen = new Pen(color, width))
+                    {
+                        pen.StartCap = System.Drawing.Drawing2D.LineCap.Round;
+                        pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                        graphics.DrawLine(pen, center.X, center.Y - direction * this.Dip(4f), center.X, center.Y + direction * this.Dip(1f));
+                    }
+
+                    Rendering.FillCircle(graphics, color, new PointF(center.X, center.Y + direction * this.Dip(3.5f)), this.Dip(1f));
+                    break;
+            }
+        }
+    }
+}

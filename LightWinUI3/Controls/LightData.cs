@@ -1,0 +1,675 @@
+﻿using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.Windows.Forms;
+
+using LightWinUI3.Native;
+
+
+
+
+
+
+namespace LightWinUI3
+{
+    /* ListView whose details view is drawn in the WinUI look, the other views keep native drawing in theme colors. */
+    [ToolboxBitmap(typeof(ListView))]
+    public class LightListView : ListView
+    {
+        private ListViewItem hotItem = null;
+
+
+        public LightListView()
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            this.OwnerDraw = true;
+            this.View = View.Details;
+            this.FullRowSelect = true;
+            this.BorderStyle = BorderStyle.None;
+            this.ApplyColors();
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private float ScaleFactor
+        {
+            get { return this.DeviceDpi / 96f; }
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            this.ApplyNativeTheme();
+            this.Invalidate();
+        }
+
+
+        private void ApplyColors()
+        {
+            this.BackColor = Rendering.GetSurfaceColor(this.Parent);
+            this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.BackColor);
+        }
+
+
+        /* The header control is a separate window, "DarkMode_ItemsView" darkens the area right of the last column. */
+        private void ApplyNativeTheme()
+        {
+            if (this.IsHandleCreated == false)
+                return;
+
+            Theme.ApplyNativeTheme(this);
+            IntPtr header = USER32.SendMessage(this.Handle, USER32.LVM_GETHEADER, IntPtr.Zero, IntPtr.Zero);
+            Theme.ApplyNativeTheme(header, Theme.IsDark ? "DarkMode_ItemsView" : "ItemsView");
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ApplyColors();
+        }
+
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            this.ApplyNativeTheme();
+        }
+
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+
+            ListViewItem item = this.GetItemAt(e.X, e.Y);
+            if (item == this.hotItem)
+                return;
+
+            if (this.hotItem != null && this.hotItem.ListView == this)
+                this.Invalidate(this.hotItem.Bounds);
+
+            this.hotItem = item;
+
+            if (item != null)
+                this.Invalidate(item.Bounds);
+        }
+
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+
+            if (this.hotItem != null && this.hotItem.ListView == this)
+                this.Invalidate(this.hotItem.Bounds);
+
+            this.hotItem = null;
+        }
+
+
+        protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
+        {
+            Palette palette = Theme.Palette;
+            Color surface = this.BackColor;
+
+            using (SolidBrush brush = new SolidBrush(surface))
+            {
+                e.Graphics.FillRectangle(brush, e.Bounds);
+            }
+
+            using (Pen pen = new Pen(Rendering.Compose(palette.DividerStroke, surface)))
+            {
+                e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            }
+
+            int padding = (int)Math.Round(12 * this.ScaleFactor);
+            Rectangle textRect = new Rectangle(e.Bounds.X + padding, e.Bounds.Y, e.Bounds.Width - padding * 2, e.Bounds.Height);
+            Rendering.DrawText(e.Graphics, e.Header.Text, this.Font, textRect, palette.TextSecondary, surface, GetAlignmentFlags(e.Header.TextAlign) | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
+
+
+        protected override void OnDrawItem(DrawListViewItemEventArgs e)
+        {
+            if (this.View != View.Details)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+
+            Graphics graphics = e.Graphics;
+            float scale = this.ScaleFactor;
+            Color surface = this.BackColor;
+
+            using (SolidBrush brush = new SolidBrush(surface))
+            {
+                graphics.FillRectangle(brush, e.Bounds);
+            }
+
+            Rendering.Prepare(graphics);
+            bool isSelected = e.Item.Selected;
+            bool isHot = e.Item == this.hotItem;
+            RectangleF row = new RectangleF(e.Bounds.X + 4f * scale, e.Bounds.Y + 1f * scale, e.Bounds.Width - 8f * scale, e.Bounds.Height - 2f * scale);
+
+            Rendering.FillRoundedRectangle(graphics, Glyphs.GetItemFill(isSelected, isHot, false, this.Enabled), row, Rendering.ControlCornerRadius * scale);
+
+            if (isSelected)
+                Glyphs.DrawSelectionIndicator(graphics, row, this.Enabled, scale);
+        }
+
+
+        protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
+        {
+            if (this.View != View.Details)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+
+            Palette palette = Theme.Palette;
+            float scale = this.ScaleFactor;
+            bool isHot = e.Item == this.hotItem;
+            Color background = Rendering.Compose(Glyphs.GetItemFill(e.Item.Selected, isHot, false, this.Enabled), this.BackColor);
+            Color text = this.Enabled == false ? palette.TextDisabled : e.ColumnIndex == 0 ? palette.TextPrimary : palette.TextSecondary;
+
+            int padding = (int)Math.Round(12 * scale);
+            Rectangle textRect = new Rectangle(e.Bounds.X + padding, e.Bounds.Y, Math.Max(0, e.Bounds.Width - padding * 2), e.Bounds.Height);
+            HorizontalAlignment align = e.Header != null ? e.Header.TextAlign : HorizontalAlignment.Left;
+
+            Rendering.DrawText(e.Graphics, e.SubItem.Text, this.Font, textRect, text, background, GetAlignmentFlags(align) | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
+
+
+        private static TextFormatFlags GetAlignmentFlags(HorizontalAlignment align)
+        {
+            if (align == HorizontalAlignment.Center)
+                return TextFormatFlags.HorizontalCenter;
+
+            return align == HorizontalAlignment.Right ? TextFormatFlags.Right : TextFormatFlags.Left;
+        }
+    }
+
+
+
+
+
+
+    /* TreeView with WinUI rows: rounded selection, accent indicator and chevrons instead of plus signs. */
+    [ToolboxBitmap(typeof(TreeView))]
+    public class LightTreeView : TreeView
+    {
+        public LightTreeView()
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            this.DrawMode = TreeViewDrawMode.OwnerDrawAll;
+            this.FullRowSelect = true;
+            this.HotTracking = true;
+            this.ShowLines = false;
+            this.BorderStyle = BorderStyle.None;
+            this.ItemHeight = 32;
+            this.Indent = 20;
+            this.ApplyColors();
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private float ScaleFactor
+        {
+            get { return this.DeviceDpi / 96f; }
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            Theme.ApplyNativeTheme(this);
+            this.Invalidate();
+        }
+
+
+        private void ApplyColors()
+        {
+            this.BackColor = Rendering.GetSurfaceColor(this.Parent);
+            this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.BackColor);
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ApplyColors();
+        }
+
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            this.ItemHeight = (int)Math.Round(32 * this.ScaleFactor);
+            this.Indent = (int)Math.Round(20 * this.ScaleFactor);
+            Theme.ApplyNativeTheme(this);
+        }
+
+
+        protected override void OnDrawNode(DrawTreeNodeEventArgs e)
+        {
+            if (e.Bounds.Height <= 0)
+                return;
+
+            Graphics graphics = e.Graphics;
+            Palette palette = Theme.Palette;
+            float scale = this.ScaleFactor;
+            Color surface = this.BackColor;
+            Rectangle rowBounds = new Rectangle(0, e.Bounds.Y, this.ClientSize.Width, e.Bounds.Height);
+
+            using (SolidBrush brush = new SolidBrush(surface))
+            {
+                graphics.FillRectangle(brush, rowBounds);
+            }
+
+            Rendering.Prepare(graphics);
+            bool isSelected = (e.State & TreeNodeStates.Selected) != 0;
+            bool isHot = (e.State & TreeNodeStates.Hot) != 0;
+            bool isEnabled = this.Enabled;
+            RectangleF row = new RectangleF(4f * scale, rowBounds.Y + 2f * scale, rowBounds.Width - 8f * scale, rowBounds.Height - 4f * scale);
+
+            Color fill = Glyphs.GetItemFill(isSelected, isHot, false, isEnabled);
+            Rendering.FillRoundedRectangle(graphics, fill, row, Rendering.ControlCornerRadius * scale);
+
+            if (isSelected)
+                Glyphs.DrawSelectionIndicator(graphics, row, isEnabled, scale);
+
+            /* The chevron sits where the native plus/minus button is, so clicking it still expands the node. */
+            Color background = Rendering.Compose(fill, surface);
+            int level = this.ShowRootLines ? e.Node.Level + 1 : e.Node.Level;
+            float glyphCenter = (level - 0.5f) * this.Indent + 6f * scale;
+
+            if (e.Node.Nodes.Count > 0 && level > 0)
+            {
+                PointF center = new PointF(glyphCenter, rowBounds.Y + rowBounds.Height / 2f);
+                Rendering.DrawChevron(graphics, center, 8f * scale, e.Node.IsExpanded ? ChevronDirection.Down : ChevronDirection.Right, Rendering.Compose(isEnabled ? palette.TextSecondary : palette.TextDisabled, background), 1.2f * scale);
+            }
+
+            int textX = (int)(level * this.Indent + 10f * scale);
+            Rectangle textRect = new Rectangle(textX, rowBounds.Y, Math.Max(0, rowBounds.Width - textX - (int)(8 * scale)), rowBounds.Height);
+            Rendering.DrawText(graphics, e.Node.Text, e.Node.NodeFont ?? this.Font, textRect, isEnabled ? palette.TextPrimary : palette.TextDisabled, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
+    }
+
+
+
+
+
+
+    /* DataGridView restyled through its own style properties, so every feature of the grid keeps working. */
+    [ToolboxBitmap(typeof(DataGridView))]
+    public class LightDataGridView : DataGridView
+    {
+        public LightDataGridView()
+        {
+            this.BorderStyle = BorderStyle.None;
+            this.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+            this.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+            this.RowHeadersVisible = false;
+            this.EnableHeadersVisualStyles = false;
+            this.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            this.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            this.ColumnHeadersHeight = 36;
+            this.RowTemplate.Height = 32;
+            this.ApplyColors();
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            this.ApplyNativeTheme();
+            this.Invalidate();
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ApplyColors();
+        }
+
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            this.ApplyNativeTheme();
+        }
+
+
+        /* The grid's scroll bars are separate native windows. */
+        private void ApplyNativeTheme()
+        {
+            Theme.ApplyNativeTheme(this.HorizontalScrollBar);
+            Theme.ApplyNativeTheme(this.VerticalScrollBar);
+        }
+
+
+        private void ApplyColors()
+        {
+            Palette palette = Theme.Palette;
+            Color surface = Rendering.GetSurfaceColor(this.Parent);
+            Color selection = Rendering.Compose(palette.SubtleFillSecondary, surface);
+            Color text = Rendering.Compose(palette.TextPrimary, surface);
+
+            this.BackgroundColor = surface;
+            this.GridColor = Rendering.Compose(palette.DividerStroke, surface);
+
+            this.DefaultCellStyle.BackColor = surface;
+            this.DefaultCellStyle.ForeColor = text;
+            this.DefaultCellStyle.SelectionBackColor = selection;
+            this.DefaultCellStyle.SelectionForeColor = text;
+            this.DefaultCellStyle.Padding = new Padding(8, 0, 8, 0);
+
+            this.ColumnHeadersDefaultCellStyle.BackColor = surface;
+            this.ColumnHeadersDefaultCellStyle.ForeColor = Rendering.Compose(palette.TextSecondary, surface);
+            this.ColumnHeadersDefaultCellStyle.SelectionBackColor = surface;
+            this.ColumnHeadersDefaultCellStyle.SelectionForeColor = Rendering.Compose(palette.TextSecondary, surface);
+            this.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 8, 0);
+
+            this.RowHeadersDefaultCellStyle.BackColor = surface;
+            this.RowHeadersDefaultCellStyle.ForeColor = text;
+            this.RowHeadersDefaultCellStyle.SelectionBackColor = selection;
+        }
+    }
+
+
+
+
+
+
+    /* TabControl with WinUI style tabs: plain text headers and an accent line under the selected one. */
+    [ToolboxBitmap(typeof(TabControl))]
+    public class LightTabControl : TabControl
+    {
+        private int hotIndex = -1;
+
+
+        public LightTabControl()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            this.Padding = new Point(14, 8);
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private float ScaleFactor
+        {
+            get { return this.DeviceDpi / 96f; }
+        }
+
+
+        private Color Surface
+        {
+            get { return Rendering.GetSurfaceColor(this.Parent); }
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ApplyPageColors();
+            this.Invalidate();
+        }
+
+
+        private void ApplyPageColors()
+        {
+            foreach (TabPage page in this.TabPages)
+            {
+                page.UseVisualStyleBackColor = false;
+                page.BackColor = this.Surface;
+                page.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, page.BackColor);
+            }
+        }
+
+
+        protected override void OnControlAdded(ControlEventArgs e)
+        {
+            base.OnControlAdded(e);
+            this.ApplyPageColors();
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ApplyPageColors();
+        }
+
+
+        private int HeaderHeight
+        {
+            get { return this.TabCount > 0 ? this.GetTabRect(0).Bottom + (int)Math.Round(4 * this.ScaleFactor) : this.ItemSize.Height; }
+        }
+
+
+        /* Pages fill everything under the tab headers, without the native 3D border. */
+        public override Rectangle DisplayRectangle
+        {
+            get
+            {
+                int header = this.HeaderHeight;
+                return new Rectangle(0, header, this.Width, Math.Max(0, this.Height - header));
+            }
+        }
+
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+
+            int index = -1;
+            for (int i = 0; i < this.TabCount; i++)
+            {
+                if (this.GetTabRect(i).Contains(e.Location))
+                    index = i;
+            }
+
+            if (index != this.hotIndex)
+            {
+                this.hotIndex = index;
+                this.Invalidate(new Rectangle(0, 0, this.Width, this.HeaderHeight));
+            }
+        }
+
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            this.hotIndex = -1;
+            this.Invalidate(new Rectangle(0, 0, this.Width, this.HeaderHeight));
+        }
+
+
+        protected override void OnSelectedIndexChanged(EventArgs e)
+        {
+            base.OnSelectedIndexChanged(e);
+            this.Invalidate();
+        }
+
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics graphics = e.Graphics;
+            Palette palette = Theme.Palette;
+            float scale = this.ScaleFactor;
+            Color surface = this.Surface;
+
+            using (SolidBrush brush = new SolidBrush(surface))
+            {
+                graphics.FillRectangle(brush, this.ClientRectangle);
+            }
+
+            Rendering.Prepare(graphics);
+
+            for (int i = 0; i < this.TabCount; i++)
+            {
+                Rectangle tab = this.GetTabRect(i);
+                bool isSelected = i == this.SelectedIndex;
+                bool isHot = i == this.hotIndex;
+
+                RectangleF item = new RectangleF(tab.X + 2f * scale, tab.Y + 2f * scale, tab.Width - 4f * scale, tab.Height - 4f * scale);
+                Color fill = this.Enabled && isHot && isSelected == false ? palette.SubtleFillSecondary : Color.Transparent;
+                Rendering.FillRoundedRectangle(graphics, fill, item, Rendering.ControlCornerRadius * scale);
+
+                Color text = this.Enabled == false ? palette.TextDisabled : isSelected || isHot ? palette.TextPrimary : palette.TextSecondary;
+                Font font = isSelected ? Typography.GetFont(TextStyle.BodyStrong) : this.Font;
+                Rendering.DrawText(graphics, this.TabPages[i].Text, font, tab, text, Rendering.Compose(fill, surface), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+
+                if (isSelected)
+                {
+                    float width = 16f * scale;
+                    float height = 3f * scale;
+                    RectangleF indicator = new RectangleF(tab.X + (tab.Width - width) / 2f, tab.Bottom - height - 1f * scale, width, height);
+                    Rendering.FillRoundedRectangle(graphics, this.Enabled ? palette.AccentDefault : palette.AccentDisabled, indicator, height / 2f);
+                }
+
+                if (isSelected && this.Focused && this.ShowFocusCues)
+                    Rendering.DrawFocusVisual(graphics, item, Rendering.ControlCornerRadius * scale, scale);
+            }
+        }
+    }
+
+
+
+
+
+
+    /* SplitContainer with a thin divider line and theme colored panels. */
+    [ToolboxBitmap(typeof(SplitContainer))]
+    public class LightSplitContainer : SplitContainer
+    {
+        private bool isSplitterHot = false;
+
+
+        public LightSplitContainer()
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+            this.SplitterWidth = 5;
+            this.ApplyColors();
+            Theme.Changed += Theme_Changed;
+        }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Theme.Changed -= Theme_Changed;
+
+            base.Dispose(disposing);
+        }
+
+
+        private void Theme_Changed(object sender, EventArgs e)
+        {
+            this.ApplyColors();
+            this.Invalidate();
+        }
+
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            this.ApplyColors();
+        }
+
+
+        private void ApplyColors()
+        {
+            Color surface = Rendering.GetSurfaceColor(this.Parent);
+            this.BackColor = surface;
+            this.Panel1.BackColor = surface;
+            this.Panel2.BackColor = surface;
+        }
+
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+
+            bool isHot = this.SplitterRectangle.Contains(e.Location);
+            if (isHot != this.isSplitterHot)
+            {
+                this.isSplitterHot = isHot;
+                this.Invalidate(this.SplitterRectangle);
+            }
+        }
+
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            this.isSplitterHot = false;
+            this.Invalidate(this.SplitterRectangle);
+        }
+
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics graphics = e.Graphics;
+            Palette palette = Theme.Palette;
+            Rectangle splitter = this.SplitterRectangle;
+            Color surface = this.BackColor;
+
+            using (SolidBrush brush = new SolidBrush(surface))
+            {
+                graphics.FillRectangle(brush, splitter);
+            }
+
+            Color line = Rendering.Compose(this.isSplitterHot ? palette.ControlStrongStrokeDefault : palette.DividerStroke, surface);
+            using (Pen pen = new Pen(line, this.isSplitterHot ? 2f : 1f))
+            {
+                if (this.Orientation == Orientation.Vertical)
+                {
+                    float x = splitter.X + splitter.Width / 2f;
+                    graphics.DrawLine(pen, x, splitter.Top, x, splitter.Bottom);
+                }
+                else
+                {
+                    float y = splitter.Y + splitter.Height / 2f;
+                    graphics.DrawLine(pen, splitter.Left, y, splitter.Right, y);
+                }
+            }
+        }
+    }
+}
