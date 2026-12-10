@@ -4,15 +4,6 @@
 
 LightWinUI3 gives Windows Forms apps the look of Windows 11: rounded corners, soft colors, smooth animations and light, dark and black themes. Your app keeps working on older systems too, from Windows 7 to Windows 11, and even under Wine on Linux.
 
-## What you get
-
-- **Familiar controls with a new look.** Every common control has a LightWinUI3 version: buttons, check boxes, text boxes, lists, menus, pickers and more. They work just like the ones you already know.
-- **Light, dark and black themes.** Follow the Windows setting or pick one yourself, black is the dark theme on pure black for OLED screens. Everything switches instantly.
-- **Your own colors.** Give any control its own color for any state, like a purple button that gets lighter on hover. Whatever you don't set keeps following the theme.
-- **Made for the designer.** Drag the controls from the toolbox and arrange them in Visual Studio as usual.
-- **Smooth popups.** Drop-down lists, context menus and tool tips have rounded corners and a soft shadow on every Windows version.
-- **Runs almost anywhere.** Windows 7, 8.1, 10 and 11, with .NET Framework or modern .NET.
-
 ## Getting started
 
 1. Add the LightWinUI3 project to your solution and reference it.
