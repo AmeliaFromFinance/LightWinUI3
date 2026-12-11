@@ -14,7 +14,7 @@ namespace LightWinUI3
     /* MonthCalendar in the WinUI CalendarView look: one month at a time, today in accent, the selection outlined. */
     [DefaultEvent("DateSelected")]
     [ToolboxBitmap(typeof(MonthCalendar))]
-    public class LightCalendar : LightControl
+    public partial class LightCalendar : LightControl
     {
         private readonly CalendarColors colors = new CalendarColors();
         private enum CalendarPart
@@ -50,7 +50,7 @@ namespace LightWinUI3
                 this.Invalidate();
 
                 if (isChanged)
-                    this.OnDateChanged(EventArgs.Empty);
+                    this.OnDateChanged(new DateRangeEventArgs(this.selectedDate, this.selectedDate));
             }
         }
 
@@ -89,12 +89,12 @@ namespace LightWinUI3
 
 
         [Category("Action")]
-        public event EventHandler DateChanged;
+        public event DateRangeEventHandler DateChanged;
 
 
         /* Raised when a day is clicked or confirmed with Enter, even if it was already selected. */
         [Category("Action")]
-        public event EventHandler DateSelected;
+        public event DateRangeEventHandler DateSelected;
 
 
         [Category("Appearance")]
@@ -106,6 +106,12 @@ namespace LightWinUI3
         }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         public LightCalendar()
         {
             SetStyle(ControlStyles.Selectable, true);
@@ -113,9 +119,33 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy sizes the control like a WinForms MonthCalendar, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms MonthCalendar: 227 by 162 pixels. Modern uses the WinUI 3 size: 296 by 328 pixels. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(296, 328); }
+            get { return this.IsModern ? new Size(296, 328) : new Size(227, 162); }
         }
 
 
@@ -137,17 +167,17 @@ namespace LightWinUI3
         }
 
 
-        protected virtual void OnDateChanged(EventArgs e)
+        protected virtual void OnDateChanged(DateRangeEventArgs e)
         {
-            EventHandler handler = this.DateChanged;
+            DateRangeEventHandler handler = this.DateChanged;
             if (handler != null)
                 handler(this, e);
         }
 
 
-        protected virtual void OnDateSelected(EventArgs e)
+        protected virtual void OnDateSelected(DateRangeEventArgs e)
         {
-            EventHandler handler = this.DateSelected;
+            DateRangeEventHandler handler = this.DateSelected;
             if (handler != null)
                 handler(this, e);
         }
@@ -165,29 +195,42 @@ namespace LightWinUI3
 
         private RectangleF GetNavigationBounds(CalendarPart part)
         {
-            float size = this.Dip(32f);
-            float top = this.Dip(8f);
-            float right = this.Width - this.Dip(8f);
+            float size = this.LayoutDip(32f);
+            float top = this.LayoutDip(8f);
+            float right = this.Width - this.LayoutDip(8f);
 
-            return part == CalendarPart.Next ? new RectangleF(right - size, top, size, size) : new RectangleF(right - size * 2f - this.Dip(4f), top, size, size);
+            return part == CalendarPart.Next ? new RectangleF(right - size, top, size, size) : new RectangleF(right - size * 2f - this.LayoutDip(4f), top, size, size);
+        }
+
+
+        /* The WinUI calendar is 296 by 328 pixels, a smaller one like the 227 by 162 of MonthCalendar scales its layout down, the text keeps its font. */
+        private float LayoutScale
+        {
+            get { return Math.Max(0.4f, Math.Min(1f, Math.Min(this.Width / this.Dip(296f), this.Height / this.Dip(328f)))); }
+        }
+
+
+        private float LayoutDip(float value)
+        {
+            return this.Dip(value) * this.LayoutScale;
         }
 
 
         private float CellWidth
         {
-            get { return (this.Width - this.Dip(16f)) / 7f; }
+            get { return (this.Width - this.LayoutDip(16f)) / 7f; }
         }
 
 
         private float CellHeight
         {
-            get { return this.Dip(40f); }
+            get { return this.LayoutDip(40f); }
         }
 
 
         private float GridTop
         {
-            get { return this.Dip(80f); }
+            get { return this.LayoutDip(80f); }
         }
 
 
@@ -195,7 +238,7 @@ namespace LightWinUI3
         {
             get
             {
-                DayOfWeek firstDayOfWeek = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+                DayOfWeek firstDayOfWeek = this.EffectiveFirstDayOfWeek;
                 int offset = ((int)this.displayMonth.DayOfWeek - (int)firstDayOfWeek + 7) % 7;
                 return this.displayMonth.AddDays(-offset);
             }
@@ -206,7 +249,7 @@ namespace LightWinUI3
         {
             int column = index % 7;
             int row = index / 7;
-            return new RectangleF(this.Dip(8f) + column * this.CellWidth, this.GridTop + row * this.CellHeight, this.CellWidth, this.CellHeight);
+            return new RectangleF(this.LayoutDip(8f) + column * this.CellWidth, this.GridTop + row * this.CellHeight, this.CellWidth, this.CellHeight);
         }
 
 
@@ -293,7 +336,7 @@ namespace LightWinUI3
                 else if (part == CalendarPart.Day && date >= this.minDate && date <= this.maxDate)
                 {
                     this.SelectedDate = date;
-                    this.OnDateSelected(EventArgs.Empty);
+                    this.OnDateSelected(new DateRangeEventArgs(this.selectedDate, this.selectedDate));
                 }
             }
 
@@ -350,7 +393,7 @@ namespace LightWinUI3
                     this.SelectedDate = this.selectedDate.AddMonths(1);
                     break;
                 case Keys.Enter:
-                    this.OnDateSelected(EventArgs.Empty);
+                    this.OnDateSelected(new DateRangeEventArgs(this.selectedDate, this.selectedDate));
                     break;
             }
         }
@@ -367,25 +410,26 @@ namespace LightWinUI3
 
             Palette palette = this.Palette;
             Color surface = this.SurfaceColor;
-            bool isEnabled = this.Enabled;
+            bool isEnabled = this.IsEnabled;
             CultureInfo culture = CultureInfo.CurrentCulture;
             ColorState surfaceState = ColorStates.ForSurface(isEnabled);
-            Color headerText = this.colors.Text.Resolve(surfaceState, isEnabled ? palette.TextPrimary : palette.TextDisabled);
+            Color headerText = this.colors.Text.Resolve(surfaceState, this.GetTextColor(isEnabled ? palette.TextPrimary : palette.TextDisabled));
 
             string month = this.displayMonth.ToString("Y", culture);
-            Rectangle monthRect = new Rectangle(this.DipInt(16), this.DipInt(8), this.Width - this.DipInt(100), this.DipInt(32));
-            Rendering.DrawText(graphics, month, Typography.GetFont(TextStyle.BodyStrong), monthRect, headerText, surface, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            Rectangle monthRect = Rectangle.Round(new RectangleF(this.LayoutDip(16f), this.LayoutDip(8f), this.Width - this.LayoutDip(100f), this.LayoutDip(32f)));
+            Font monthFont = this.LayoutScale < 0.75f ? this.BoldFont : Typography.GetFont(TextStyle.BodyStrong);
+            Rendering.DrawText(graphics, month, monthFont, monthRect, headerText, surface, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoClipping);
 
             this.PaintNavigation(graphics, CalendarPart.Previous, ChevronDirection.Up, surface);
             this.PaintNavigation(graphics, CalendarPart.Next, ChevronDirection.Down, surface);
 
             string[] dayNames = culture.DateTimeFormat.ShortestDayNames;
-            int firstDay = (int)culture.DateTimeFormat.FirstDayOfWeek;
+            int firstDay = (int)this.EffectiveFirstDayOfWeek;
             for (int i = 0; i < 7; i++)
             {
                 RectangleF cell = this.GetDayBounds(i);
-                Rectangle nameRect = new Rectangle((int)cell.X, this.DipInt(48), (int)cell.Width, this.DipInt(32));
-                Rendering.DrawText(graphics, dayNames[(firstDay + i) % 7], this.Font, nameRect, headerText, surface, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                Rectangle nameRect = Rectangle.Round(new RectangleF(cell.X, this.LayoutDip(48f), cell.Width, this.LayoutDip(32f)));
+                Rendering.DrawText(graphics, dayNames[(firstDay + i) % 7], this.Font, nameRect, headerText, surface, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoClipping);
             }
 
             DateTime first = this.FirstVisibleDay;
@@ -399,13 +443,13 @@ namespace LightWinUI3
                 float radius = Math.Min(cell.Width, cell.Height) / 2f - this.Dip(2f);
                 bool isInMonth = day.Month == this.displayMonth.Month;
                 bool isAvailable = day >= this.minDate && day <= this.maxDate && isEnabled;
-                bool isToday = day == DateTime.Today;
+                bool isToday = this.ShowTodayCircle && day == this.TodayDate;
                 bool isSelected = day == this.selectedDate;
                 bool isHot = day == hot && isAvailable;
 
                 Color background = surface;
                 ColorState dayState = ColorStates.ForButton(isAvailable, isHot && this.isPartPressed, isHot);
-                Color text = this.colors.Text.Resolve(ColorStates.ForSurface(isAvailable), isAvailable == false ? palette.TextDisabled : isInMonth ? palette.TextPrimary : palette.TextSecondary);
+                Color text = this.colors.Text.Resolve(ColorStates.ForSurface(isAvailable), isAvailable == false ? palette.TextDisabled : isInMonth ? this.GetTextColor(palette.TextPrimary) : palette.TextSecondary);
 
                 if (isToday)
                 {
@@ -430,7 +474,7 @@ namespace LightWinUI3
                         Rendering.DrawCircle(graphics, Rendering.Compose(palette.TextOnAccentPrimary, background), center, radius - this.Dip(2f), Math.Max(1f, this.ScaleFactor));
                 }
 
-                Rendering.DrawText(graphics, day.Day.ToString(culture), this.Font, Rectangle.Round(cell), text, background, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                Rendering.DrawText(graphics, day.Day.ToString(culture), this.IsBoldedDate(day) ? this.BoldFont : this.Font, Rectangle.Round(cell), text, background, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
 
             if (this.IsFocusVisible)
@@ -444,12 +488,12 @@ namespace LightWinUI3
             RectangleF bounds = this.GetNavigationBounds(part);
             bool isHot = this.hotPart == part;
 
-            Color fill = this.Enabled == false ? Color.Transparent : isHot && this.isPartPressed ? palette.SubtleFillTertiary : isHot ? palette.SubtleFillSecondary : Color.Transparent;
+            Color fill = this.IsEnabled == false ? Color.Transparent : isHot && this.isPartPressed ? palette.SubtleFillTertiary : isHot ? palette.SubtleFillSecondary : Color.Transparent;
             Rendering.FillRoundedRectangle(graphics, fill, bounds, this.Dip(Rendering.ControlCornerRadius));
 
-            Color glyphColor = this.colors.Glyph.Resolve(ColorStates.ForButton(this.Enabled, isHot && this.isPartPressed, isHot), this.Enabled ? palette.TextSecondary : palette.TextDisabled);
+            Color glyphColor = this.colors.Glyph.Resolve(ColorStates.ForButton(this.IsEnabled, isHot && this.isPartPressed, isHot), this.IsEnabled ? palette.TextSecondary : palette.TextDisabled);
             Color glyph = Rendering.Compose(glyphColor, Rendering.Compose(fill, surface));
-            Rendering.DrawChevron(graphics, new PointF(bounds.X + bounds.Width / 2f, bounds.Y + bounds.Height / 2f), this.Dip(10f), direction, glyph, this.Dip(1.2f));
+            Rendering.DrawChevron(graphics, new PointF(bounds.X + bounds.Width / 2f, bounds.Y + bounds.Height / 2f), this.LayoutDip(10f), direction, glyph, this.Dip(1.2f));
         }
     }
 
@@ -461,7 +505,7 @@ namespace LightWinUI3
     /* DateTimePicker for dates in the WinUI CalendarDatePicker look, opening a calendar flyout. */
     [DefaultEvent("ValueChanged")]
     [ToolboxBitmap(typeof(DateTimePicker))]
-    public class LightDatePicker : LightControl
+    public partial class LightDatePicker : LightControl
     {
         private readonly PickerColors colors = new PickerColors();
         private DateTime value = DateTime.Today;
@@ -512,8 +556,12 @@ namespace LightWinUI3
             get { return this.format; }
             set
             {
+                bool isChanged = this.format != value;
                 this.format = value;
                 this.Invalidate();
+
+                if (isChanged)
+                    this.OnFormatChanged(EventArgs.Empty);
             }
         }
 
@@ -546,6 +594,12 @@ namespace LightWinUI3
         }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         public LightDatePicker()
         {
             SetStyle(ControlStyles.Selectable, true);
@@ -553,9 +607,33 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy sizes the control like a WinForms DateTimePicker, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms DateTimePicker: 23 pixels tall with Segoe UI 9, at least the text and 7 pixels. Modern uses the WinUI 3 size: always 32 pixels tall. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(200, 32); }
+            get { return this.IsModern ? new Size(200, 32) : new Size(200, 23); }
         }
 
 
@@ -594,9 +672,17 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy: as short as a WinForms DateTimePicker with the same font, the text and 7 pixels, or taller. Modern: always the WinUI 32 pixels. */
         protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
         {
-            base.SetBoundsCore(x, y, width, this.DipInt(32), specified);
+            base.SetBoundsCore(x, y, width, this.IsModern ? this.DipInt(32) : Math.Max(height, this.FontHeight + this.DipInt(7)), specified);
+        }
+
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            this.SetBoundsCore(this.Left, this.Top, this.Width, this.Height, BoundsSpecified.Size);
         }
 
 
@@ -625,7 +711,7 @@ namespace LightWinUI3
 
         private void OpenDropDown()
         {
-            if (this.isDropDownOpen || this.Enabled == false)
+            if (this.isDropDownOpen || this.IsEnabled == false)
                 return;
 
             if (this.dropDown == null)
@@ -648,6 +734,7 @@ namespace LightWinUI3
             this.dropDown.ResizeTo(new Size(this.DipInt(296) + this.DipInt(8), this.DipInt(328) + this.DipInt(8)));
             this.isDropDownOpen = true;
             this.Invalidate();
+            this.OnDropDown(EventArgs.Empty);
             this.dropDown.ShowBelow(this, this.DipInt(2));
         }
 
@@ -663,6 +750,7 @@ namespace LightWinUI3
         {
             this.isDropDownOpen = false;
             this.Invalidate();
+            this.OnCloseUp(EventArgs.Empty);
         }
 
 
@@ -670,7 +758,12 @@ namespace LightWinUI3
         {
             base.OnMouseUp(e);
 
-            if (e.Button == MouseButtons.Left && this.ClientRectangle.Contains(e.Location))
+            if (e.Button != MouseButtons.Left || this.ClientRectangle.Contains(e.Location) == false)
+                return;
+
+            if (this.ShowCheckBox && this.CheckBoxBounds.Contains(e.Location))
+                this.Checked = this.Checked == false;
+            else
                 this.OpenDropDown();
         }
 
@@ -701,21 +794,31 @@ namespace LightWinUI3
             Color borderTop;
             Color borderBottom;
             Color text;
-            LightButton.GetColors(palette, ButtonStyle.Standard, state, this.Enabled, out fill, out borderTop, out borderBottom, out text);
+            LightButton.GetColors(palette, ButtonStyle.Standard, state, this.IsEnabled, out fill, out borderTop, out borderBottom, out text);
 
-            ColorState colorState = ColorStates.ForButton(this.Enabled, state == VisualState.Pressed, state == VisualState.PointerOver);
-            text = this.Enabled ? palette.TextPrimary : palette.TextDisabled;
+            ColorState colorState = ColorStates.ForButton(this.IsEnabled, state == VisualState.Pressed, state == VisualState.PointerOver);
+            text = this.GetTextColor(this.IsEnabled ? palette.TextPrimary : palette.TextDisabled);
             LightButton.ApplyColors(this.colors.Fill, this.colors.Border, this.colors.Text, colorState, ref fill, ref borderTop, ref borderBottom, ref text);
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
             Rendering.DrawElevationBorder(graphics, bounds, radius, borderTop, borderBottom, this.ScaleFactor);
 
             Color background = Rendering.Compose(fill, this.SurfaceColor);
-            Rectangle textRect = new Rectangle(this.DipInt(11), 0, this.Width - this.DipInt(48), this.Height);
+            int textLeft = this.DipInt(11);
+            if (this.ShowCheckBox)
+            {
+                this.PaintCheckBox(graphics, background);
+                textLeft = this.CheckBoxBounds.Right + this.DipInt(8);
+
+                if (this.isChecked == false)
+                    text = palette.TextDisabled;
+            }
+
+            Rectangle textRect = new Rectangle(textLeft, 0, this.Width - textLeft - this.DipInt(37), this.Height);
             Rendering.DrawText(graphics, this.FormattedValue, this.Font, textRect, text, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
             /* Calendar glyph: a rounded page with a header line and two rings. */
-            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(colorState, this.Enabled ? palette.TextSecondary : palette.TextDisabled), background);
+            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(colorState, this.IsEnabled ? palette.TextSecondary : palette.TextDisabled), background);
             float size = this.Dip(14f);
             RectangleF page = new RectangleF(this.Width - this.Dip(20f) - size / 2f, (this.Height - size) / 2f + this.Dip(1f), size, size - this.Dip(1f));
             Rendering.DrawRoundedRectangle(graphics, glyph, page, this.Dip(2.5f), this.Dip(1.1f));
@@ -741,7 +844,7 @@ namespace LightWinUI3
     /* DateTimePicker for times in the WinUI TimePicker look: hour, minute and AM/PM fields opening scrollable lists. */
     [DefaultEvent("TimeChanged")]
     [ToolboxBitmap(typeof(DateTimePicker))]
-    public class LightTimePicker : LightControl
+    public partial class LightTimePicker : LightControl
     {
         private readonly PickerColors colors = new PickerColors();
         private TimeSpan time = new TimeSpan(DateTime.Now.Hour, DateTime.Now.Minute, 0);
@@ -810,6 +913,12 @@ namespace LightWinUI3
         }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         public LightTimePicker()
         {
             SetStyle(ControlStyles.Selectable, true);
@@ -817,9 +926,33 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy sizes the control like a WinForms DateTimePicker, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms DateTimePicker: 23 pixels tall with Segoe UI 9, at least the text and 7 pixels. Modern uses the WinUI 3 size: always 32 pixels tall. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(240, 32); }
+            get { return this.IsModern ? new Size(240, 32) : new Size(200, 23); }
         }
 
 
@@ -852,9 +985,17 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy: as short as a WinForms DateTimePicker with the same font, the text and 7 pixels, or taller. Modern: always the WinUI 32 pixels. */
         protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
         {
-            base.SetBoundsCore(x, y, width, this.DipInt(32), specified);
+            base.SetBoundsCore(x, y, width, this.IsModern ? this.DipInt(32) : Math.Max(height, this.FontHeight + this.DipInt(7)), specified);
+        }
+
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            this.SetBoundsCore(this.Left, this.Top, this.Width, this.Height, BoundsSpecified.Size);
         }
 
 
@@ -895,7 +1036,7 @@ namespace LightWinUI3
 
         private void OpenDropDown()
         {
-            if (this.isDropDownOpen || this.Enabled == false)
+            if (this.isDropDownOpen || this.IsEnabled == false)
                 return;
 
             if (this.dropDown == null)
@@ -938,6 +1079,7 @@ namespace LightWinUI3
             this.dropDown.ResizeTo(new Size(this.Width, this.DipInt(36) * 7 + this.DipInt(8)));
             this.isDropDownOpen = true;
             this.Invalidate();
+            this.OnDropDown(EventArgs.Empty);
             this.dropDown.ShowBelow(this, this.DipInt(2));
             this.hourList.Focus();
         }
@@ -960,6 +1102,7 @@ namespace LightWinUI3
         {
             this.isDropDownOpen = false;
             this.Invalidate();
+            this.OnCloseUp(EventArgs.Empty);
         }
 
 
@@ -998,10 +1141,10 @@ namespace LightWinUI3
             Color borderTop;
             Color borderBottom;
             Color text;
-            LightButton.GetColors(palette, ButtonStyle.Standard, state, this.Enabled, out fill, out borderTop, out borderBottom, out text);
+            LightButton.GetColors(palette, ButtonStyle.Standard, state, this.IsEnabled, out fill, out borderTop, out borderBottom, out text);
 
-            ColorState colorState = ColorStates.ForButton(this.Enabled, state == VisualState.Pressed, state == VisualState.PointerOver);
-            text = this.Enabled ? palette.TextPrimary : palette.TextDisabled;
+            ColorState colorState = ColorStates.ForButton(this.IsEnabled, state == VisualState.Pressed, state == VisualState.PointerOver);
+            text = this.GetTextColor(this.IsEnabled ? palette.TextPrimary : palette.TextDisabled);
             LightButton.ApplyColors(this.colors.Fill, this.colors.Border, this.colors.Text, colorState, ref fill, ref borderTop, ref borderBottom, ref text);
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);

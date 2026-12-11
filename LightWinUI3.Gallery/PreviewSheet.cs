@@ -275,6 +275,10 @@ namespace LightWinUI3.Gallery
             /* Ranges. */
             rows.Add(new PreviewRow("Ranges", "Slider", new Size(230, 56), () => new LightSlider { Value = 40, Size = new Size(200, 32) }, interactiveStates));
             rows.Add(new PreviewRow("Ranges", "Slider with ticks", new Size(230, 56), () => new LightSlider { Value = 70, TickFrequency = 10, Size = new Size(200, 32) }, rest, disabled));
+            rows.Add(new PreviewRow("Ranges", "Slider with header and labels", new Size(230, 84), () => new LightSlider { Header = "Volume", Value = 50, TickFrequency = 10, MinorTickFrequency = 2, TickPlacement = TickPlacement.Inline, ShowTickLabels = true, Size = new Size(200, 72) }, rest, disabled));
+            rows.Add(new PreviewRow("Ranges", "Slider with passed ticks highlighted", new Size(230, 64), () => new LightSlider { Value = 50, TickFrequency = 10, MinorTickFrequency = 2, ShowTickLabels = true, HighlightPassedTicks = true, Size = new Size(200, 52) }, rest, disabled));
+            rows.Add(new PreviewRow("Ranges", "Track bar", new Size(230, 56), () => new LightTrackBar { Value = 6, Size = new Size(200, 32) }, interactiveStates));
+            rows.Add(new PreviewRow("Ranges", "Track bar, ticks on both sides", new Size(230, 56), () => new LightTrackBar { Value = 3, TickStyle = TickStyle.Both, Size = new Size(200, 32) }, rest, disabled));
             rows.Add(new PreviewRow("Ranges", "Progress bar", new Size(230, 40), () => new LightProgressBar { Size = new Size(200, 4) },
                 State("Empty", control => { }),
                 State("40%", control => ((LightProgressBar)control).Value = 40),

@@ -1,4 +1,6 @@
 ﻿using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -106,14 +108,15 @@ namespace LightWinUI3
             if (mode == ThemeMode.Black)
                 return Palette.CreateBlack(accentColor);
 
-            bool isDark = mode == ThemeMode.Dark || (mode == ThemeMode.System && wasSystemDark);
+            bool isDark = mode == ThemeMode.Dark || (mode == ThemeMode.System && wasSystemDark && IsDesigner == false);
             return isDark ? Palette.CreateDark(accentColor) : Palette.CreateLight(accentColor);
         }
 
 
         private static void AttachSystemListener()
         {
-            if (isSystemListenerAttached)
+            /* The designer stays light whatever Windows uses, so it never listens, which keeps the designer process out of system broadcasts. */
+            if (isSystemListenerAttached || IsDesigner)
                 return;
 
             isSystemListenerAttached = true;
@@ -140,6 +143,47 @@ namespace LightWinUI3
 
 
 
+
+
+        private static bool? isDesigner = null;
+
+
+        /*
+            * The Visual Studio designer draws forms in their light system colors whatever Windows uses.
+            * System mode stays light there, otherwise a dark Windows would paint white text on the light design surface.
+        */
+        public static bool IsDesigner
+        {
+            get
+            {
+                if (isDesigner == null)
+                    isDesigner = DetectDesigner();
+
+                return isDesigner.Value;
+            }
+        }
+
+
+        private static bool DetectDesigner()
+        {
+            if (LicenseManager.UsageMode == LicenseUsageMode.Designtime)
+                return true;
+
+            try
+            {
+                using (Process process = Process.GetCurrentProcess())
+                {
+                    string name = process.ProcessName;
+
+                    /* devenv hosts the .NET Framework designer, DesignToolsServer the out-of-process one of .NET. */
+                    return string.Equals(name, "devenv", StringComparison.OrdinalIgnoreCase) || name.StartsWith("DesignToolsServer", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
 
         public static bool IsSystemDark()

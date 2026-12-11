@@ -19,6 +19,14 @@ namespace LightWinUI3
         public string TipText { get; set; } = "";
 
 
+        /* A bold line above the text, like ToolTip.ToolTipTitle. */
+        public string TipTitle { get; set; } = "";
+
+
+        /* Drawn before the title, without a title there's no icon, like in WinForms. */
+        public ToolTipIcon TipIcon { get; set; } = ToolTipIcon.None;
+
+
         /* The optional colors of the tip, those of the LightToolTip that shows it. Null keeps the theme's. */
         public ToolTipColors Colors { get; set; } = null;
 
@@ -69,18 +77,105 @@ namespace LightWinUI3
         }
 
 
+        private bool HasTitle
+        {
+            get { return string.IsNullOrEmpty(this.TipTitle) == false; }
+        }
+
+
+        private bool HasIcon
+        {
+            get { return this.HasTitle && this.TipIcon != ToolTipIcon.None; }
+        }
+
+
+        private Size TitleSize
+        {
+            get { return TextRenderer.MeasureText(this.TipTitle, Typography.GetFont(TextStyle.BodyStrong), new Size(this.DipInt(320f), int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix); }
+        }
+
+
+        /* Height of the title row: the title, or the 16 pixel icon when that's taller. */
+        private int TitleRowHeight
+        {
+            get { return this.HasIcon ? Math.Max(this.TitleSize.Height, this.DipInt(16f)) : this.TitleSize.Height; }
+        }
+
+
+        private int TitleLeft
+        {
+            get { return this.DipInt(9f) + (this.HasIcon ? this.DipInt(24f) : 0); }
+        }
+
+
         protected override Size MeasureContent()
         {
             Size text = this.TextSize;
-            return new Size(text.Width + this.DipInt(18f), text.Height + this.DipInt(14f));
+            if (this.HasTitle == false)
+                return new Size(text.Width + this.DipInt(18f), text.Height + this.DipInt(14f));
+
+            int titleWidth = this.TitleLeft - this.DipInt(9f) + this.TitleSize.Width;
+            return new Size(Math.Max(titleWidth, text.Width) + this.DipInt(18f), this.TitleRowHeight + this.DipInt(4f) + text.Height + this.DipInt(14f));
+        }
+
+
+        /* The size the tip opens with, for the Popup event of LightToolTip. */
+        internal Size TipSize
+        {
+            get { return this.MeasureContent(); }
         }
 
 
         protected override void PaintContent(Graphics graphics, Rectangle bounds)
         {
-            Rectangle textRect = new Rectangle(this.DipInt(9f), this.DipInt(6f), bounds.Width - this.DipInt(18f), bounds.Height - this.DipInt(12f));
             Color text = this.Colors == null ? Theme.Palette.TextPrimary : this.Colors.Text.Resolve(ColorState.Default, Theme.Palette.TextPrimary);
+            int top = this.DipInt(6f);
+
+            if (this.HasTitle)
+            {
+                int rowHeight = this.TitleRowHeight;
+                if (this.HasIcon)
+                    this.PaintIcon(graphics, new PointF(this.DipInt(9f) + this.Dip(8f), top + rowHeight / 2f));
+
+                Rectangle titleRect = new Rectangle(this.TitleLeft, top, bounds.Width - this.TitleLeft - this.DipInt(9f), rowHeight);
+                Rendering.DrawText(graphics, this.TipTitle, Typography.GetFont(TextStyle.BodyStrong), titleRect, text, this.BackgroundColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                top += rowHeight + this.DipInt(4f);
+            }
+
+            Rectangle textRect = new Rectangle(this.DipInt(9f), top, bounds.Width - this.DipInt(18f), bounds.Height - top - this.DipInt(6f));
             Rendering.DrawText(graphics, this.TipText, Typography.Body, textRect, text, this.BackgroundColor, TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+        }
+
+
+        /* The info, warning and error icons of LightInfoBar, at their size of 16 pixels. */
+        private void PaintIcon(Graphics graphics, PointF center)
+        {
+            Palette palette = Theme.Palette;
+            Color circle;
+            InfoBarSeverity severity;
+
+            switch (this.TipIcon)
+            {
+                case ToolTipIcon.Warning:
+                    circle = palette.Caution;
+                    severity = InfoBarSeverity.Warning;
+                    break;
+                case ToolTipIcon.Error:
+                    circle = palette.Critical;
+                    severity = InfoBarSeverity.Error;
+                    break;
+                default:
+                    circle = palette.AccentDefault;
+                    severity = InfoBarSeverity.Informational;
+                    break;
+            }
+
+            circle = Rendering.Compose(circle, this.BackgroundColor);
+            System.Drawing.Drawing2D.SmoothingMode smoothing = graphics.SmoothingMode;
+            graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            Rendering.FillCircle(graphics, circle, center, this.Dip(8f));
+            LightInfoBar.PaintSeverityGlyph(graphics, center, Rendering.Compose(palette.TextOnAccentPrimary, circle), severity, this.ScaleFactor);
+            graphics.SmoothingMode = smoothing;
         }
     }
 
@@ -96,7 +191,7 @@ namespace LightWinUI3
     */
     [ToolboxBitmap(typeof(ToolTip))]
     [ProvideProperty("ToolTip", typeof(Control))]
-    public class LightToolTip : Component, IExtenderProvider
+    public partial class LightToolTip : Component, IExtenderProvider
     {
         private readonly Dictionary<Control, string> texts = new Dictionary<Control, string>();
         private readonly Timer showTimer = new Timer();
@@ -118,9 +213,22 @@ namespace LightWinUI3
         public int AutoPopDelay { get; set; } = 5000;
 
 
+        private bool isActive = true;
+
+
         [Category("Behavior")]
+        [Description("Whether tips appear, turning it off hides the one shown.")]
         [DefaultValue(true)]
-        public bool Active { get; set; } = true;
+        public bool Active
+        {
+            get { return this.isActive; }
+            set
+            {
+                this.isActive = value;
+                if (value == false)
+                    this.Hide();
+            }
+        }
 
 
         [Category("Appearance")]
@@ -216,8 +324,11 @@ namespace LightWinUI3
             this.hideTimer.Stop();
             this.pendingControl = null;
 
-            if (this.popup != null)
+            if (this.popup != null && this.popup.Visible)
+            {
+                this.lastHideTicks = Environment.TickCount;
                 this.popup.Dismiss();
+            }
         }
 
 
@@ -231,7 +342,7 @@ namespace LightWinUI3
                 return;
 
             this.pendingControl = (Control)sender;
-            this.showTimer.Interval = Math.Max(1, this.InitialDelay);
+            this.showTimer.Interval = Math.Max(1, this.IsReshowing ? this.ReshowDelay : this.InitialDelay);
             this.showTimer.Start();
         }
 
@@ -262,19 +373,38 @@ namespace LightWinUI3
             if (control == null || control.IsDisposed || control.Visible == false)
                 return;
 
+            /* Without ShowAlways, tips only appear while the program is the active one, like in WinForms. */
+            if (this.ShowAlways == false && Form.ActiveForm == null)
+                return;
+
+            /* Below the pointer, like the native tool tip. */
+            Point cursor = Cursor.Position;
+            this.ShowPopup(control, this.GetToolTip(control), new Point(cursor.X, cursor.Y + (int)Math.Round(20 * control.DeviceDpi / 96f)), this.AutoPopDelay);
+        }
+
+
+        /* Shows a tip at a point on the screen, a duration of 0 keeps it until Hide. */
+        private void ShowPopup(Control control, string text, Point location, int duration)
+        {
             if (this.popup == null)
                 this.popup = new LightToolTipPopup();
 
             this.popup.Colors = this.colors;
+            this.popup.TipText = this.StripAmpersands ? RemoveAmpersands(text) : text;
+            this.popup.TipTitle = this.ToolTipTitle;
+            this.popup.TipIcon = this.ToolTipIcon;
 
-            this.popup.TipText = this.GetToolTip(control);
+            if (this.OnPopup(control) == false)
+                return;
 
-            /* Below the pointer, like the native tool tip. */
-            Point cursor = Cursor.Position;
-            this.popup.ShowAt(control, new Point(cursor.X, cursor.Y + (int)Math.Round(20 * control.DeviceDpi / 96f)));
+            this.popup.ShowAt(control, location);
 
-            this.hideTimer.Interval = Math.Max(1, this.AutoPopDelay);
-            this.hideTimer.Start();
+            this.hideTimer.Stop();
+            if (duration > 0)
+            {
+                this.hideTimer.Interval = duration;
+                this.hideTimer.Start();
+            }
         }
 
 

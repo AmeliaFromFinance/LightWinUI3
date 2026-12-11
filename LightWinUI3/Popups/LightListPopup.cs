@@ -31,6 +31,10 @@ namespace LightWinUI3
         public Font ItemFont { get; set; } = null;
 
 
+        /* Turns an item into the text shown for it, null uses the item's ToString. */
+        public Func<object, string> ItemText { get; set; } = null;
+
+
         /* Set when the owner has a text field, Space and Home/End then keep typing instead of moving in the list. */
         public bool IsTextInput { get; set; } = false;
 
@@ -294,7 +298,7 @@ namespace LightWinUI3
 
                 Rectangle textRect = new Rectangle((int)(item.X + 12f * scale), itemBounds.Y, (int)(item.Width - 20f * scale), itemBounds.Height);
                 Color text = Glyphs.GetItemText(palette.TextPrimary, isSelected, isHot, isPressed, true, itemText);
-                Rendering.DrawText(graphics, Convert.ToString(this.items[index]), this.EffectiveFont, textRect, text, Rendering.Compose(fill, surface), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                Rendering.DrawText(graphics, this.ItemText != null ? this.ItemText(this.items[index]) : Convert.ToString(this.items[index]), this.EffectiveFont, textRect, text, Rendering.Compose(fill, surface), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             }
 
             /* A thin scroll indicator when not every item fits. */

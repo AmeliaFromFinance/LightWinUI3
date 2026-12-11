@@ -165,6 +165,26 @@ namespace LightWinUI3
         }
 
 
+        /* Same as Add but returns the index, like ComboBox.ObjectCollection.Add. */
+        public new int Add(object item)
+        {
+            this.InsertItem(this.Count, item);
+            return this.Count - 1;
+        }
+
+
+        /* Reorders the items without raising the change callback, the owner handles the new order. */
+        internal void Sort(Comparison<object> comparison)
+        {
+            List<object> sorted = new List<object>(this.Items);
+            sorted.Sort(comparison);
+            this.Items.Clear();
+
+            foreach (object item in sorted)
+                this.Items.Add(item);
+        }
+
+
         protected override void SetItem(int index, object item)
         {
             base.SetItem(index, item);
@@ -496,7 +516,7 @@ namespace LightWinUI3
     [DefaultEvent("SelectedIndexChanged")]
     [DefaultProperty("Items")]
     [ToolboxBitmap(typeof(ComboBox))]
-    public class LightComboBox : LightControl
+    public partial class LightComboBox : LightControl
     {
         private readonly LightItemCollection items;
         private readonly LightListPopup popup = new LightListPopup();
@@ -560,6 +580,12 @@ namespace LightWinUI3
         }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         [Browsable(false)]
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int SelectedIndex
@@ -574,7 +600,7 @@ namespace LightWinUI3
                 this.selectedIndex = index;
 
                 if (this.textBox != null && index >= 0)
-                    this.SetTextBoxText(Convert.ToString(this.items[index]), false);
+                    this.SetTextBoxText(this.GetItemText(this.items[index]), false);
 
                 this.Invalidate();
                 this.OnSelectedIndexChanged(EventArgs.Empty);
@@ -606,7 +632,7 @@ namespace LightWinUI3
                 if (this.items == null)
                     return "";
 
-                return this.SelectedItem == null ? "" : Convert.ToString(this.SelectedItem);
+                return this.SelectedItem == null ? "" : this.GetItemText(this.SelectedItem);
             }
             set
             {
@@ -677,13 +703,37 @@ namespace LightWinUI3
         private ColorState GetBoxColorState()
         {
             bool isFocused = this.textBox != null ? this.IsTextFocused : this.popup.IsOpen;
-            return ColorStates.ForInput(this.Enabled, isFocused, this.CurrentState == VisualState.PointerOver);
+            return ColorStates.ForInput(this.IsEnabled, isFocused, this.CurrentState == VisualState.PointerOver);
+        }
+
+
+        /* Legacy sizes the control like a WinForms ComboBox, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms ComboBox: 23 pixels tall with Segoe UI 9, at least the text and 7 pixels. Modern uses the WinUI 3 size: always 32 pixels tall. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
         }
 
 
         protected override Size DefaultSize
         {
-            get { return new Size(200, 32); }
+            get { return this.IsModern ? new Size(200, 32) : new Size(121, 23); }
         }
 
 
@@ -698,6 +748,9 @@ namespace LightWinUI3
 
         private void Items_Changed()
         {
+            if (this.sorted)
+                this.SortItems();
+
             if (this.selectedIndex >= this.items.Count)
                 this.SelectedIndex = -1;
 
@@ -710,12 +763,22 @@ namespace LightWinUI3
             EventHandler handler = this.SelectedIndexChanged;
             if (handler != null)
                 handler(this, e);
+
+            this.OnSelectedValueChanged(EventArgs.Empty);
         }
 
 
+        /* Legacy: as short as a WinForms ComboBox with the same font, the text and 7 pixels, or taller. Modern: always the WinUI 32 pixels. */
         protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
         {
-            base.SetBoundsCore(x, y, width, this.DipInt(32), specified);
+            base.SetBoundsCore(x, y, width, this.IsModern ? this.DipInt(32) : Math.Max(height, this.FontHeight + this.DipInt(7)), specified);
+        }
+
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            this.SetBoundsCore(this.Left, this.Top, this.Width, this.Height, BoundsSpecified.Size);
         }
 
 
@@ -723,7 +786,7 @@ namespace LightWinUI3
         {
             for (int i = 0; i < this.items.Count; i++)
             {
-                if (string.Equals(Convert.ToString(this.items[i]), text, StringComparison.CurrentCultureIgnoreCase))
+                if (string.Equals(this.GetItemText(this.items[i]), text, StringComparison.CurrentCultureIgnoreCase))
                     return i;
             }
 
@@ -735,7 +798,7 @@ namespace LightWinUI3
         {
             for (int i = 0; i < this.items.Count; i++)
             {
-                if (Convert.ToString(this.items[i]).StartsWith(text, StringComparison.CurrentCultureIgnoreCase))
+                if (this.GetItemText(this.items[i]).StartsWith(text, StringComparison.CurrentCultureIgnoreCase))
                     return i;
             }
 
@@ -754,7 +817,7 @@ namespace LightWinUI3
             {
                 this.textBox = new TextBox();
                 this.textBox.BorderStyle = BorderStyle.None;
-                this.textBox.Text = this.SelectedItem == null ? "" : Convert.ToString(this.SelectedItem);
+                this.textBox.Text = this.SelectedItem == null ? "" : this.GetItemText(this.SelectedItem);
                 this.textBox.TextChanged += TextBox_TextChanged;
                 this.textBox.KeyDown += TextBox_KeyDown;
                 this.textBox.KeyPress += TextBox_KeyPress;
@@ -762,6 +825,7 @@ namespace LightWinUI3
                 this.textBox.LostFocus += TextBox_FocusChanged;
                 this.textBox.MouseEnter += TextBox_MouseEnter;
                 this.textBox.HandleCreated += TextBox_HandleCreated;
+                this.textBox.MaxLength = this.maxLength;
                 this.Controls.Add(this.textBox);
                 this.UpdateTextBoxColors();
                 this.PerformLayout();
@@ -847,7 +911,7 @@ namespace LightWinUI3
 
             if (this.isTypingCharacter && match >= 0)
             {
-                string completed = Convert.ToString(this.items[match]);
+                string completed = this.GetItemText(this.items[match]);
                 if (completed.Length > typed.Length)
                 {
                     this.isUpdatingText = true;
@@ -862,6 +926,7 @@ namespace LightWinUI3
             if (this.popup.IsOpen && match >= 0)
                 this.popup.HotIndex = match;
 
+            this.OnTextUpdate(EventArgs.Empty);
             this.OnTextChanged(EventArgs.Empty);
         }
 
@@ -881,13 +946,13 @@ namespace LightWinUI3
             }
             else if (e.KeyCode == Keys.Down && this.selectedIndex < this.items.Count - 1)
             {
-                this.SelectedIndex = this.selectedIndex + 1;
+                this.SelectByUser(this.selectedIndex + 1);
                 this.textBox.SelectAll();
                 e.Handled = true;
             }
             else if (e.KeyCode == Keys.Up && this.selectedIndex > 0)
             {
-                this.SelectedIndex = this.selectedIndex - 1;
+                this.SelectByUser(this.selectedIndex - 1);
                 this.textBox.SelectAll();
                 e.Handled = true;
             }
@@ -898,7 +963,7 @@ namespace LightWinUI3
         {
             int index = this.FindExact(this.textBox.Text);
             if (index >= 0)
-                this.SetTextBoxText(Convert.ToString(this.items[index]), true);
+                this.SetTextBoxText(this.GetItemText(this.items[index]), true);
 
             this.SelectedIndex = index;
 
@@ -916,7 +981,7 @@ namespace LightWinUI3
             Palette palette = this.Palette;
             Color background = Rendering.Compose(this.GetEditableFill(), this.SurfaceColor);
             this.textBox.BackColor = background;
-            this.textBox.ForeColor = Rendering.Compose(this.colors.Text.Resolve(this.GetBoxColorState(), this.Enabled ? palette.TextPrimary : palette.TextDisabled), background);
+            this.textBox.ForeColor = Rendering.Compose(this.colors.Text.Resolve(this.GetBoxColorState(), this.GetTextColor(this.IsEnabled ? palette.TextPrimary : palette.TextDisabled)), background);
         }
 
 
@@ -941,7 +1006,7 @@ namespace LightWinUI3
         protected override void OnEnabledChanged(EventArgs e)
         {
             if (this.textBox != null)
-                this.textBox.TabStop = this.Enabled;
+                this.textBox.TabStop = this.IsEnabled;
 
             base.OnEnabledChanged(e);
         }
@@ -986,11 +1051,12 @@ namespace LightWinUI3
 
         private void OpenDropDown()
         {
-            if (this.popup.IsOpen || this.items.Count == 0 || this.Enabled == false)
+            if (this.popup.IsOpen || this.items.Count == 0 || this.IsEnabled == false)
                 return;
 
             this.popup.Items = this.items;
-            this.popup.ListWidth = this.Width;
+            this.popup.ListWidth = Math.Max(this.Width, this.DropDownWidth);
+            this.popup.ItemText = this.GetItemText;
             this.popup.MaxVisibleItems = this.MaxDropDownItems;
             this.popup.ItemFont = this.Font;
             this.popup.IsTextInput = this.textBox != null;
@@ -1006,11 +1072,11 @@ namespace LightWinUI3
 
         private void Popup_ItemChosen(object sender, int index)
         {
-            this.SelectedIndex = index;
+            this.SelectByUser(index);
 
             if (this.textBox != null)
             {
-                this.SetTextBoxText(Convert.ToString(this.items[index]), true);
+                this.SetTextBoxText(this.GetItemText(this.items[index]), true);
                 this.textBox.Focus();
             }
         }
@@ -1091,12 +1157,12 @@ namespace LightWinUI3
             }
             else if (e.KeyCode == Keys.Down && this.selectedIndex < this.items.Count - 1)
             {
-                this.SelectedIndex = this.selectedIndex + 1;
+                this.SelectByUser(this.selectedIndex + 1);
                 e.Handled = true;
             }
             else if (e.KeyCode == Keys.Up && this.selectedIndex > 0)
             {
-                this.SelectedIndex = this.selectedIndex - 1;
+                this.SelectByUser(this.selectedIndex - 1);
                 e.Handled = true;
             }
         }
@@ -1106,13 +1172,26 @@ namespace LightWinUI3
         {
             base.OnMouseWheel(e);
 
-            if (this.Focused == false || this.popup.IsOpen || this.items.Count == 0)
+            /*
+                * Like the WinForms ComboBox, the wheel changes the selection whenever it reaches the control, focused or not.
+                * Windows 10 and later send it to the control under the pointer, so another window taking the focus doesn't stop it.
+            */
+            if (this.popup.IsOpen || this.items.Count == 0)
                 return;
 
+            HandledMouseEventArgs handled = e as HandledMouseEventArgs;
+            if (handled != null)
+            {
+                if (handled.Handled)
+                    return;
+
+                handled.Handled = true;
+            }
+
             if (e.Delta < 0 && this.selectedIndex < this.items.Count - 1)
-                this.SelectedIndex = this.selectedIndex + 1;
+                this.SelectByUser(this.selectedIndex + 1);
             else if (e.Delta > 0 && this.selectedIndex > 0)
-                this.SelectedIndex = this.selectedIndex - 1;
+                this.SelectByUser(this.selectedIndex - 1);
         }
 
 
@@ -1142,7 +1221,7 @@ namespace LightWinUI3
             Palette palette = this.Palette;
             Color fill;
 
-            if (this.Enabled == false)
+            if (this.IsEnabled == false)
                 fill = palette.ControlFillDisabled;
             else if (this.IsTextFocused)
                 fill = palette.ControlFillInputActive;
@@ -1167,15 +1246,15 @@ namespace LightWinUI3
 
             Palette palette = this.Palette;
             bool hasSelection = this.selectedIndex >= 0;
-            string text = hasSelection ? Convert.ToString(this.items[this.selectedIndex]) : this.PlaceholderText;
-            Color color = this.Enabled == false ? palette.TextDisabled : hasSelection ? palette.TextPrimary : palette.TextSecondary;
+            string text = hasSelection ? this.GetItemText(this.items[this.selectedIndex]) : this.PlaceholderText;
+            Color color = this.IsEnabled == false ? palette.TextDisabled : hasSelection ? this.GetTextColor(palette.TextPrimary) : palette.TextSecondary;
             color = this.colors.Text.Resolve(colorState, color);
 
             Color fill;
             Color borderTop;
             Color borderBottom;
             Color textColor;
-            LightButton.GetColors(palette, ButtonStyle.Standard, isOpen ? VisualState.Pressed : this.CurrentState, this.Enabled, out fill, out borderTop, out borderBottom, out textColor);
+            LightButton.GetColors(palette, ButtonStyle.Standard, isOpen ? VisualState.Pressed : this.CurrentState, this.IsEnabled, out fill, out borderTop, out borderBottom, out textColor);
             fill = this.colors.Fill.Resolve(colorState, fill);
 
             Rectangle textRect = new Rectangle(this.DipInt(11), 0, this.Width - this.DipInt(48), this.Height);
@@ -1198,19 +1277,19 @@ namespace LightWinUI3
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
             Rendering.DrawRoundedRectangle(graphics, border.IsEmpty ? palette.ControlStrokeDefault : border, bounds, radius, Math.Max(1f, this.ScaleFactor));
 
-            if (this.IsTextFocused && this.Enabled)
+            if (this.IsTextFocused && this.IsEnabled)
                 Rendering.DrawBottomEdge(graphics, border.IsEmpty ? palette.AccentDefault : border, bounds, radius, this.Dip(2f));
-            else if (this.Enabled)
+            else if (this.IsEnabled)
                 Rendering.DrawBottomEdge(graphics, border.IsEmpty ? palette.ControlStrongStrokeDefault : border, bounds, radius, Math.Max(1f, this.ScaleFactor));
 
             Rectangle chevron = this.ChevronBounds;
             bool isPressed = this.popup.IsOpen;
             bool isHot = this.isChevronHot || this.ForcedState == VisualState.PointerOver;
-            Color chevronFill = this.Enabled == false ? Color.Transparent : isPressed ? palette.SubtleFillTertiary : isHot ? palette.SubtleFillSecondary : Color.Transparent;
+            Color chevronFill = this.IsEnabled == false ? Color.Transparent : isPressed ? palette.SubtleFillTertiary : isHot ? palette.SubtleFillSecondary : Color.Transparent;
             Rendering.FillRoundedRectangle(graphics, chevronFill, chevron, radius);
 
             Color background = Rendering.Compose(chevronFill, Rendering.Compose(fill, this.SurfaceColor));
-            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(colorState, this.Enabled ? palette.TextSecondary : palette.TextDisabled), background);
+            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(colorState, this.IsEnabled ? palette.TextSecondary : palette.TextDisabled), background);
             Rendering.DrawChevron(graphics, new PointF(chevron.X + chevron.Width / 2f, chevron.Y + chevron.Height / 2f + (isPressed ? this.Dip(1f) : 0f)), this.Dip(10f), ChevronDirection.Down, glyph, this.Dip(1.2f));
         }
 
@@ -1229,7 +1308,7 @@ namespace LightWinUI3
             Color borderTop;
             Color borderBottom;
             Color text;
-            LightButton.GetColors(palette, ButtonStyle.Standard, isOpen ? VisualState.Pressed : state, control.Enabled, out fill, out borderTop, out borderBottom, out text);
+            LightButton.GetColors(palette, ButtonStyle.Standard, isOpen ? VisualState.Pressed : state, DesignTime.IsEnabled(control), out fill, out borderTop, out borderBottom, out text);
             LightButton.ApplyColors(fillColors, borderColors, glyphColors, colorState, ref fill, ref borderTop, ref borderBottom, ref text);
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
@@ -1237,7 +1316,7 @@ namespace LightWinUI3
 
             /* The glyph colors arrive in place of the text colors, the frame draws no text. */
             Color background = Rendering.Compose(fill, Rendering.GetSurfaceColor(control.Parent));
-            Color glyph = Rendering.Compose(glyphColors.Resolve(colorState, control.Enabled ? palette.TextSecondary : palette.TextDisabled), background);
+            Color glyph = Rendering.Compose(glyphColors.Resolve(colorState, DesignTime.IsEnabled(control) ? palette.TextSecondary : palette.TextDisabled), background);
             PointF center = new PointF(control.Width - 20f * scale, control.Height / 2f + (isOpen ? 1f * scale : 0f));
             Rendering.DrawChevron(graphics, center, 10f * scale, ChevronDirection.Down, glyph, 1.2f * scale);
 

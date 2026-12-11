@@ -25,7 +25,7 @@ namespace LightWinUI3
 
     [DefaultEvent("Click")]
     [ToolboxBitmap(typeof(Button))]
-    public class LightButton : LightControl, IButtonControl
+    public partial class LightButton : LightControl, IButtonControl
     {
         private ButtonStyle style = ButtonStyle.Standard;
         private Image image = null;
@@ -70,6 +70,12 @@ namespace LightWinUI3
         }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         [Category("Behavior")]
         [Description("The result the button gives its dialog when clicked.")]
         [DefaultValue(DialogResult.None)]
@@ -84,14 +90,39 @@ namespace LightWinUI3
         {
             SetStyle(ControlStyles.StandardClick | ControlStyles.Selectable, true);
             SetStyle(ControlStyles.StandardDoubleClick, false);
-            this.Size = new Size(120, 32);
             this.colors.Changed += Colors_Changed;
+            this.commandBinding = new ControlCommand(this);
+            this.commandBinding.CanExecuteChanged += CommandBinding_CanExecuteChanged;
+        }
+
+
+        /* Legacy sizes the control like a WinForms Button, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms Button: 75 by 23 pixels. Modern uses the WinUI 3 size: 120 by 32 pixels. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
         }
 
 
         protected override Size DefaultSize
         {
-            get { return new Size(120, 32); }
+            get { return this.IsModern ? new Size(120, 32) : new Size(75, 23); }
         }
 
 
@@ -116,6 +147,7 @@ namespace LightWinUI3
                 form.DialogResult = this.DialogResult;
 
             base.OnClick(e);
+            this.commandBinding.Execute();
         }
 
 
@@ -154,7 +186,7 @@ namespace LightWinUI3
 
         protected override bool ProcessMnemonic(char charCode)
         {
-            if (this.CanSelect && IsMnemonic(charCode, this.Text))
+            if (this.UseMnemonic && this.CanSelect && IsMnemonic(charCode, this.Text))
             {
                 this.PerformClick();
                 return true;
@@ -169,7 +201,7 @@ namespace LightWinUI3
             Size text = Rendering.MeasureText(this.Text, this.Font);
             int width = text.Width + this.DipInt(24);
 
-            if (this.image != null)
+            if (this.DisplayImage != null)
                 width += this.DipInt(this.Text.Length > 0 ? 24 : 16);
 
             return new Size(Math.Max(width, this.DipInt(32)), this.DipInt(32));
@@ -187,7 +219,7 @@ namespace LightWinUI3
 
             Palette palette = this.Palette;
             VisualState state = this.CurrentState;
-            bool isEnabled = this.Enabled;
+            bool isEnabled = this.IsEnabled;
             RectangleF bounds = new RectangleF(0f, 0f, this.Width, this.Height);
             float radius = this.Dip(Rendering.ControlCornerRadius);
 
@@ -196,6 +228,7 @@ namespace LightWinUI3
             Color borderBottom;
             Color text;
             GetColors(palette, this.style, state, isEnabled, out fill, out borderTop, out borderBottom, out text);
+            text = this.GetTextColor(text);
             ApplyColors(this.colors.Fill, this.colors.Border, this.colors.Text, this.GetColorState(false), ref fill, ref borderTop, ref borderBottom, ref text);
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
@@ -205,25 +238,26 @@ namespace LightWinUI3
                 Rendering.DrawRoundedRectangle(graphics, Rendering.Compose(palette.AccentDefault, this.SurfaceColor), bounds, radius, Math.Max(1f, this.ScaleFactor));
 
             Color background = Rendering.Compose(fill, this.SurfaceColor);
+            Image image = this.DisplayImage;
             Size textSize = Rendering.MeasureText(this.Text, this.Font);
             int imageSize = this.DipInt(16);
             int gap = this.Text.Length > 0 ? this.DipInt(8) : 0;
-            int contentWidth = textSize.Width + (this.image != null ? imageSize + gap : 0);
-            int x = (this.Width - contentWidth) / 2;
+            int contentWidth = textSize.Width + (image != null ? imageSize + gap : 0);
+            int x = this.GetContentLeft(contentWidth);
 
-            if (this.image != null)
+            if (image != null)
             {
                 Rectangle imageRect = new Rectangle(x, (this.Height - imageSize) / 2, imageSize, imageSize);
                 if (isEnabled)
-                    graphics.DrawImage(this.image, imageRect);
+                    graphics.DrawImage(image, imageRect);
                 else
-                    ControlPaint.DrawImageDisabled(graphics, this.image, imageRect.X, imageRect.Y, background);
+                    ControlPaint.DrawImageDisabled(graphics, image, imageRect.X, imageRect.Y, background);
 
                 x += imageSize + gap;
             }
 
             Rectangle textRect = new Rectangle(x, 0, this.Width - x, this.Height);
-            Rendering.DrawText(graphics, this.Text, this.Font, textRect, text, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            Rendering.DrawText(graphics, this.Text, this.Font, textRect, text, background, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | this.PrefixFlag);
 
             if (this.IsFocusVisible)
                 Rendering.DrawFocusVisual(graphics, bounds, radius, this.ScaleFactor);
@@ -280,7 +314,7 @@ namespace LightWinUI3
 
     [DefaultEvent("Click")]
     [ToolboxBitmap(typeof(LinkLabel))]
-    public class LightHyperlinkButton : LightControl
+    public partial class LightHyperlinkButton : LightControl
     {
         private readonly HyperlinkButtonColors colors = new HyperlinkButtonColors();
 
@@ -300,30 +334,64 @@ namespace LightWinUI3
         }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         public LightHyperlinkButton()
         {
             SetStyle(ControlStyles.StandardClick | ControlStyles.Selectable, true);
+            this.SetAutoSizeMode(AutoSizeMode.GrowAndShrink);
+            this.imageSource = new ImageSource(this.ImageSource_Changed);
             this.Cursor = Cursors.Hand;
             this.colors.Changed += Colors_Changed;
         }
 
 
+        /* Legacy sizes the control like a WinForms LinkLabel, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms LinkLabel: 100 by 23 pixels. Modern uses the WinUI 3 size: 120 by 32 pixels. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(120, 32); }
+            get { return this.IsModern ? new Size(120, 32) : new Size(100, 23); }
         }
 
 
         public override Size GetPreferredSize(Size proposedSize)
         {
             Size text = Rendering.MeasureText(this.Text, this.Font);
-            return new Size(text.Width + this.DipInt(24), this.DipInt(32));
+            int imageWidth = this.imageSource.Image != null ? this.DipInt(16) + (text.Width > 0 ? this.DipInt(8) : 0) : 0;
+            return new Size(text.Width + imageWidth + this.DipInt(24), this.DipInt(32));
         }
 
 
         protected override void OnClick(EventArgs e)
         {
             base.OnClick(e);
+            this.OnLinkClicked(new LinkLabelLinkClickedEventArgs(new LinkLabel.Link(0, this.Text.Length, this.NavigateUri), MouseButtons.Left));
 
             if (string.IsNullOrEmpty(this.NavigateUri))
                 return;
@@ -362,15 +430,23 @@ namespace LightWinUI3
             RectangleF bounds = new RectangleF(0f, 0f, this.Width, this.Height);
             float radius = this.Dip(Rendering.ControlCornerRadius);
 
-            Color fill = this.Enabled == false ? Color.Transparent : state == VisualState.Pressed ? palette.SubtleFillTertiary : state == VisualState.PointerOver ? palette.SubtleFillSecondary : Color.Transparent;
-            Color text = this.Enabled == false ? palette.TextDisabled : state == VisualState.Pressed ? palette.AccentTextTertiary : state == VisualState.PointerOver ? palette.AccentTextSecondary : palette.AccentTextPrimary;
+            Color fill = this.IsEnabled == false ? Color.Transparent : state == VisualState.Pressed ? palette.SubtleFillTertiary : state == VisualState.PointerOver ? palette.SubtleFillSecondary : Color.Transparent;
+            Color text = this.IsEnabled == false ? palette.TextDisabled : state == VisualState.Pressed ? palette.AccentTextTertiary : state == VisualState.PointerOver ? palette.AccentTextSecondary : palette.AccentTextPrimary;
 
             ColorState colorState = this.GetColorState(false);
             fill = this.colors.Fill.Resolve(colorState, fill);
-            text = this.colors.Text.Resolve(colorState, text);
+            text = this.colors.Text.Resolve(colorState, this.GetTextColor(text));
 
             Rendering.FillRoundedRectangle(graphics, fill, bounds, radius);
-            Rendering.DrawText(graphics, this.Text, this.Font, Rectangle.Round(bounds), text, Rendering.Compose(fill, this.SurfaceColor), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+
+            Rectangle textBounds = Rectangle.Round(bounds);
+            Image image = this.imageSource.Image;
+            if (image != null)
+            {
+                textBounds = this.PaintImage(graphics, image, textBounds);
+            }
+
+            Rendering.DrawText(graphics, this.Text, this.Font, textBounds, text, Rendering.Compose(fill, this.SurfaceColor), WinFormsLayout.GetTextFlags(this.TextAlign) | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | this.PrefixFlag);
 
             if (this.IsFocusVisible)
                 Rendering.DrawFocusVisual(graphics, bounds, radius, this.ScaleFactor);

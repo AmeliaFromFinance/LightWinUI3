@@ -687,11 +687,35 @@ namespace LightWinUI3
             this.Value = this.AddPart(new SurfaceStateColors());
             this.Thumb = this.AddPart(new ButtonStateColors());
             this.ThumbCenter = this.AddPart(new ButtonStateColors());
+            this.Tick = this.AddPart(new SurfaceStateColors());
+            this.TickLabel = this.AddPart(new SurfaceStateColors());
+            this.Header = this.AddPart(new SurfaceStateColors());
         }
 
 
         [Category("Appearance")]
-        [Description("The empty part of the track and the tick marks.")]
+        [Description("The tick marks, empty uses the color of the track.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [NotifyParentProperty(true)]
+        public SurfaceStateColors Tick { get; private set; }
+
+
+        [Category("Appearance")]
+        [Description("The values written beside the ticks.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [NotifyParentProperty(true)]
+        public SurfaceStateColors TickLabel { get; private set; }
+
+
+        [Category("Appearance")]
+        [Description("The Header text, same as ForeColor.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [NotifyParentProperty(true)]
+        public SurfaceStateColors Header { get; private set; }
+
+
+        [Category("Appearance")]
+        [Description("The empty part of the track.")]
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
         [NotifyParentProperty(true)]
         public SurfaceStateColors Track { get; private set; }
@@ -716,6 +740,59 @@ namespace LightWinUI3
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
         [NotifyParentProperty(true)]
         public ButtonStateColors ThumbCenter { get; private set; }
+    }
+
+
+
+
+
+
+    /* The optional colors of LightTrackBar. */
+    public sealed class TrackBarColors : ControlColors
+    {
+        public TrackBarColors()
+        {
+            this.Track = this.AddPart(new SurfaceStateColors());
+            this.Value = this.AddPart(new SurfaceStateColors());
+            this.Tick = this.AddPart(new SurfaceStateColors());
+            this.Thumb = this.AddPart(new ButtonStateColors());
+            this.ThumbBorder = this.AddPart(new ButtonStateColors());
+        }
+
+
+        [Category("Appearance")]
+        [Description("The empty part of the track.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [NotifyParentProperty(true)]
+        public SurfaceStateColors Track { get; private set; }
+
+
+        [Category("Appearance")]
+        [Description("The filled part of the track, from Minimum to the thumb.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [NotifyParentProperty(true)]
+        public SurfaceStateColors Value { get; private set; }
+
+
+        [Category("Appearance")]
+        [Description("The tick marks beside the track.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [NotifyParentProperty(true)]
+        public SurfaceStateColors Tick { get; private set; }
+
+
+        [Category("Appearance")]
+        [Description("The bar that is dragged.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [NotifyParentProperty(true)]
+        public ButtonStateColors Thumb { get; private set; }
+
+
+        [Category("Appearance")]
+        [Description("The raised outline around the bar.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
+        [NotifyParentProperty(true)]
+        public ButtonStateColors ThumbBorder { get; private set; }
     }
 
 

@@ -306,12 +306,26 @@ namespace LightWinUI3
             * GDI can't draw translucent text, so its color is composed over the background first.
             * GDI is used rather than GDI+ because it renders text exactly like the rest of Windows.
         */
+        /* SystemColors.ControlText is the ForeColor WinForms controls start with, as a ForeColor it means the theme's color. */
+        internal static bool IsDefaultTextColor(Color color)
+        {
+            return color.IsKnownColor && color.ToKnownColor() == KnownColor.ControlText;
+        }
+
+
+        /* Passed to DrawText to draw an ampersand as the underlined access key, by default it's drawn as it is. */
+        internal const TextFormatFlags Mnemonic = (TextFormatFlags)0x40000000;
+
+
         public static void DrawText(Graphics graphics, string text, Font font, Rectangle bounds, Color color, Color background, TextFormatFlags flags)
         {
             if (string.IsNullOrEmpty(text))
                 return;
 
-            TextRenderer.DrawText(graphics, text, font, bounds, Compose(color, background), flags | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
+            if ((flags & Mnemonic) == 0)
+                flags |= TextFormatFlags.NoPrefix;
+
+            TextRenderer.DrawText(graphics, text, font, bounds, Compose(color, background), (flags & ~Mnemonic) | TextFormatFlags.PreserveGraphicsClipping);
         }
 
 

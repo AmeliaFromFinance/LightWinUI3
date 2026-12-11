@@ -29,6 +29,7 @@ namespace LightWinUI3
     {
         private SurfaceLevel level = SurfaceLevel.Base;
         private readonly PanelColors colors = new PanelColors();
+        private readonly DesignEnabledTracker designTracker;
 
 
         [Category("Appearance")]
@@ -67,6 +68,7 @@ namespace LightWinUI3
         {
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
             this.ApplyColors();
+            this.designTracker = new DesignEnabledTracker(this, this.DesignEnabled_Changed);
             Theme.Changed += Theme_Changed;
             this.colors.Changed += Colors_Changed;
         }
@@ -82,9 +84,23 @@ namespace LightWinUI3
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
                 Theme.Changed -= Theme_Changed;
+                this.designTracker.Detach();
+            }
 
             base.Dispose(disposing);
+        }
+
+
+        public override ISite Site
+        {
+            get { return base.Site; }
+            set
+            {
+                base.Site = value;
+                this.designTracker.Attach(value);
+            }
         }
 
 
@@ -92,6 +108,13 @@ namespace LightWinUI3
         {
             this.ApplyColors();
             Theme.ApplyNativeTheme(this);
+        }
+
+
+        private void DesignEnabled_Changed()
+        {
+            this.ApplyColors();
+            this.Invalidate(true);
         }
 
 
@@ -132,7 +155,7 @@ namespace LightWinUI3
                         break;
                 }
 
-                return Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), theme), theme);
+                return Rendering.Compose(this.colors.Fill.Resolve(ColorStates.ForSurface(DesignTime.IsEnabled(this)), theme), theme);
             }
         }
 
@@ -154,9 +177,11 @@ namespace LightWinUI3
     [ToolboxBitmap(typeof(GroupBox))]
     public class LightCard : Panel, ILightSurface
     {
+        private ControlSizing sizing = ControlSizing.Legacy;
         private string header = "";
         private TextStyle headerStyle = TextStyle.Subtitle;
         private readonly CardColors colors;
+        private readonly DesignEnabledTracker designTracker;
 
 
         [Category("Appearance")]
@@ -216,6 +241,7 @@ namespace LightWinUI3
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             this.BackColor = Color.Transparent;
             this.Padding = new Padding(16);
+            this.designTracker = new DesignEnabledTracker(this, this.DesignEnabled_Changed);
             Theme.Changed += Theme_Changed;
         }
 
@@ -234,24 +260,78 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy sizes the card like a WinForms Panel, Modern like a WinUI 3 card. */
+        [Category("Layout")]
+        [Description("Legacy starts the card at the size of a WinForms Panel, 200 by 100 pixels. Modern starts it at 320 by 200 pixels. A card placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.sizing; }
+            set
+            {
+                if (this.sizing == value)
+                    return;
+
+                Size oldDefault = this.DefaultSize;
+                this.sizing = value;
+                Size newDefault = this.DefaultSize;
+
+                int width = this.Width == oldDefault.Width ? newDefault.Width : this.Width;
+                int height = this.Height == oldDefault.Height ? newDefault.Height : this.Height;
+                this.Size = new Size(width, height);
+                this.Invalidate();
+            }
+        }
+
+
+        /* Always written, so a card placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(320, 200); }
+            get { return this.sizing == ControlSizing.Modern ? new Size(320, 200) : new Size(200, 100); }
         }
 
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
                 Theme.Changed -= Theme_Changed;
+                this.designTracker.Detach();
+            }
 
             base.Dispose(disposing);
+        }
+
+
+        public override ISite Site
+        {
+            get { return base.Site; }
+            set
+            {
+                base.Site = value;
+                this.designTracker.Attach(value);
+
+                if (DesignTime.IsPlacedInDesigner(value))
+                    this.Sizing = ControlSizing.Modern;
+            }
         }
 
 
         private void Theme_Changed(object sender, EventArgs e)
         {
             this.ForeColor = Rendering.Compose(Theme.Palette.TextPrimary, this.SurfaceColor);
+            this.Invalidate(true);
+        }
+
+
+        private void DesignEnabled_Changed()
+        {
             this.Invalidate(true);
         }
 
@@ -277,13 +357,13 @@ namespace LightWinUI3
 
         protected Color CardFill
         {
-            get { return this.colors.Fill.Resolve(ColorStates.ForSurface(this.Enabled), Theme.Palette.CardBackground); }
+            get { return this.colors.Fill.Resolve(ColorStates.ForSurface(DesignTime.IsEnabled(this)), Theme.Palette.CardBackground); }
         }
 
 
         protected Color CardText
         {
-            get { return this.colors.Text.Resolve(ColorStates.ForSurface(this.Enabled), this.Enabled ? Theme.Palette.TextPrimary : Theme.Palette.TextDisabled); }
+            get { return this.colors.Text.Resolve(ColorStates.ForSurface(DesignTime.IsEnabled(this)), DesignTime.IsEnabled(this) ? Theme.Palette.TextPrimary : Theme.Palette.TextDisabled); }
         }
 
 
@@ -322,7 +402,7 @@ namespace LightWinUI3
             float radius = Rendering.OverlayCornerRadius * scale;
 
             Rendering.FillRoundedRectangle(graphics, this.CardFill, bounds, radius);
-            Rendering.DrawRoundedRectangle(graphics, this.colors.Border.Resolve(ColorStates.ForSurface(this.Enabled), palette.CardStroke), bounds, radius, Math.Max(1f, scale));
+            Rendering.DrawRoundedRectangle(graphics, this.colors.Border.Resolve(ColorStates.ForSurface(DesignTime.IsEnabled(this)), palette.CardStroke), bounds, radius, Math.Max(1f, scale));
 
             this.PaintHeader(graphics);
             base.OnPaint(e);
@@ -491,9 +571,9 @@ namespace LightWinUI3
             Rectangle header = this.HeaderBounds;
 
             ExpanderColors colors = this.Colors;
-            ColorState surfaceState = ColorStates.ForSurface(this.Enabled);
+            ColorState surfaceState = ColorStates.ForSurface(DesignTime.IsEnabled(this));
             Color fill = this.isHeaderPressed ? palette.SubtleFillTertiary : this.isHeaderHot ? palette.SubtleFillSecondary : Color.Transparent;
-            fill = colors.HeaderFill.Resolve(ColorStates.ForButton(this.Enabled, this.isHeaderPressed, this.isHeaderHot), fill);
+            fill = colors.HeaderFill.Resolve(ColorStates.ForButton(DesignTime.IsEnabled(this), this.isHeaderPressed, this.isHeaderHot), fill);
             Rendering.FillRoundedRectangle(graphics, fill, new RectangleF(header.X, header.Y, header.Width, header.Height), Rendering.OverlayCornerRadius * scale);
 
             if (this.isExpanded)
@@ -539,6 +619,7 @@ namespace LightWinUI3
         private TextStyle textStyle = TextStyle.Inherit;
         private TextLevel textLevel = TextLevel.Primary;
         private readonly LabelColors colors = new LabelColors();
+        private readonly DesignEnabledTracker designTracker;
 
 
         [Category("Appearance")]
@@ -579,11 +660,30 @@ namespace LightWinUI3
         }
 
 
+        /* Colors.Text.Default under another name, only Colors.Text.Default is written to the designer file. SystemColors.ControlText counts as no color. */
+        [Category("Appearance")]
+        [Description("The text color, same as Colors.Text.Default. Empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        [RefreshProperties(RefreshProperties.Repaint)]
+        public override Color ForeColor
+        {
+            get { return this.colors.Text.Default.IsEmpty ? base.ForeColor : this.colors.Text.Default; }
+            set { this.colors.Text.Default = Rendering.IsDefaultTextColor(value) ? Color.Empty : value; }
+        }
+
+
+        public override void ResetForeColor()
+        {
+            this.colors.Text.Default = Color.Empty;
+            base.ResetForeColor();
+        }
+
+
         public LightLabel()
         {
             SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer, true);
             this.BackColor = Color.Transparent;
-            this.AutoSize = true;
+            this.designTracker = new DesignEnabledTracker(this, this.Invalidate);
             Theme.Changed += Theme_Changed;
             this.colors.Changed += Colors_Changed;
         }
@@ -598,9 +698,23 @@ namespace LightWinUI3
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
                 Theme.Changed -= Theme_Changed;
+                this.designTracker.Detach();
+            }
 
             base.Dispose(disposing);
+        }
+
+
+        public override ISite Site
+        {
+            get { return base.Site; }
+            set
+            {
+                base.Site = value;
+                this.designTracker.Attach(value);
+            }
         }
 
 
@@ -623,10 +737,20 @@ namespace LightWinUI3
         }
 
 
+        /* Like Label, an auto sized label stays on one line unless MaximumSize limits its width, then it wraps and grows in height. */
+        private int WrapWidth
+        {
+            get { return this.AutoSize && this.MaximumSize.Width > 0 ? this.MaximumSize.Width - this.Padding.Horizontal : 0; }
+        }
+
+
         public override Size GetPreferredSize(Size proposedSize)
         {
             TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
             Size constraint = proposedSize.Width > 1 && this.AutoSize == false ? new Size(proposedSize.Width, int.MaxValue) : Size.Empty;
+
+            if (this.WrapWidth > 0)
+                constraint = new Size(this.WrapWidth, int.MaxValue);
 
             if (constraint != Size.Empty)
                 flags |= TextFormatFlags.WordBreak;
@@ -639,7 +763,7 @@ namespace LightWinUI3
 
         private Color GetTextColor()
         {
-            return this.colors.Text.Resolve(ColorStates.ForSurface(this.Enabled), this.GetThemeTextColor());
+            return this.colors.Text.Resolve(ColorStates.ForSurface(DesignTime.IsEnabled(this)), this.GetThemeTextColor());
         }
 
 
@@ -647,7 +771,7 @@ namespace LightWinUI3
         {
             Palette palette = Theme.Palette;
 
-            if (this.Enabled == false)
+            if (DesignTime.IsEnabled(this) == false)
                 return palette.TextDisabled;
 
             switch (this.textLevel)
@@ -681,7 +805,7 @@ namespace LightWinUI3
             else if (align == ContentAlignment.BottomLeft || align == ContentAlignment.BottomCenter || align == ContentAlignment.BottomRight)
                 flags |= TextFormatFlags.Bottom;
 
-            if (this.AutoSize == false)
+            if (this.AutoSize == false || this.WrapWidth > 0)
                 flags |= TextFormatFlags.WordBreak;
 
             if (this.AutoEllipsis)
@@ -796,6 +920,12 @@ namespace LightWinUI3
         }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.colors.Text; }
+        }
+
+
         public LightInfoBar()
         {
             SetStyle(ControlStyles.Selectable, false);
@@ -899,8 +1029,8 @@ namespace LightWinUI3
                     break;
             }
 
-            ColorState colorState = ColorStates.ForSurface(this.Enabled);
-            Color text = this.colors.Text.Resolve(colorState, palette.TextPrimary);
+            ColorState colorState = ColorStates.ForSurface(this.IsEnabled);
+            Color text = this.colors.Text.Resolve(colorState, this.GetTextColor(palette.TextPrimary));
             background = this.colors.Fill.Resolve(colorState, background);
             iconColor = this.colors.Icon.Resolve(colorState, iconColor);
 
@@ -911,7 +1041,7 @@ namespace LightWinUI3
             PointF iconCenter = new PointF(this.Dip(24f), this.Height / 2f);
             float iconRadius = this.Dip(8f);
             Rendering.FillCircle(graphics, iconColor, iconCenter, iconRadius);
-            this.PaintSeverityGlyph(graphics, iconCenter, Rendering.Compose(palette.TextOnAccentPrimary, iconColor));
+            PaintSeverityGlyph(graphics, iconCenter, Rendering.Compose(palette.TextOnAccentPrimary, iconColor), this.severity, this.ScaleFactor);
 
             int x = this.DipInt(48);
             int right = this.isClosable ? this.CloseBounds.Left - this.DipInt(8) : this.Width - this.DipInt(16);
@@ -940,33 +1070,34 @@ namespace LightWinUI3
         }
 
 
-        private void PaintSeverityGlyph(Graphics graphics, PointF center, Color color)
+        /* The mark inside the severity circle, also drawn by the icons of LightToolTip. */
+        internal static void PaintSeverityGlyph(Graphics graphics, PointF center, Color color, InfoBarSeverity severity, float scale)
         {
-            float width = this.Dip(1.5f);
+            float width = 1.5f * scale;
 
-            switch (this.severity)
+            switch (severity)
             {
                 case InfoBarSeverity.Success:
-                    float size = this.Dip(16f);
+                    float size = 16f * scale;
                     Rendering.DrawCheckMark(graphics, new RectangleF(center.X - size / 2f, center.Y - size / 2f, size, size), color, width);
                     break;
 
                 case InfoBarSeverity.Error:
-                    Rendering.DrawCross(graphics, center, this.Dip(6f), color, width);
+                    Rendering.DrawCross(graphics, center, 6f * scale, color, width);
                     break;
 
                 default:
                     /* An "i" for information, an "!" for warnings: the same stroke and dot, flipped. */
-                    bool isWarning = this.severity == InfoBarSeverity.Warning;
+                    bool isWarning = severity == InfoBarSeverity.Warning;
                     float direction = isWarning ? 1f : -1f;
                     using (Pen pen = new Pen(color, width))
                     {
                         pen.StartCap = System.Drawing.Drawing2D.LineCap.Round;
                         pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                        graphics.DrawLine(pen, center.X, center.Y - direction * this.Dip(4f), center.X, center.Y + direction * this.Dip(1f));
+                        graphics.DrawLine(pen, center.X, center.Y - direction * 4f * scale, center.X, center.Y + direction * scale);
                     }
 
-                    Rendering.FillCircle(graphics, color, new PointF(center.X, center.Y + direction * this.Dip(3.5f)), this.Dip(1f));
+                    Rendering.FillCircle(graphics, color, new PointF(center.X, center.Y + direction * 3.5f * scale), scale);
                     break;
             }
         }

@@ -44,7 +44,7 @@ Text, password, number and multi-line boxes.
 
 ### Selection
 
-Combo boxes, lists, date and time pickers and a calendar.
+Combo boxes, lists, date and time pickers and a calendar. A combo box can also hold lines with a shown text and a typed value: fill `ValueItems` in the designer, pick a `ValueType` such as `Int32` or `Double`, and read the chosen line with `SelectedValue` or `GetSelectedValue<T>()`.
 
 <img src="docs/selection-light.png" alt="Selection in every state">
 
@@ -52,11 +52,15 @@ Combo boxes, lists, date and time pickers and a calendar.
 
 ### Ranges
 
-Sliders, progress bars, progress rings and scroll bars.
+Sliders, track bars, progress bars, progress rings and scroll bars. `LightSlider` is the WinUI slider, where a click moves the thumb straight to the pointer. Like WinUI it has decimal values, `StepFrequency`, `TickPlacement`, a value bubble while dragging, a `Header` and `IsDirectionReversed`; beyond WinUI it can label its ticks, draw minor ticks and color the ticks the thumb has passed. `LightTrackBar` works like the WinForms TrackBar: ticks at every step, a click beside the thumb moves it by `LargeChange`, and its thumb is an upright bar.
 
 <img src="docs/ranges-light.png" alt="Ranges in every state">
 
 [Light](docs/ranges-light.png) · [Dark](docs/ranges-dark.png) · [Black](docs/ranges-black.png)
+
+### Pictures
+
+`LightPictureBox` is a PictureBox that also plays animated GIF and APNG files, with `Play`, `Pause`, `Stop`, `RepeatCount` and frame control. GDI+ reads only the first frame of an APNG, so an APNG is set through `ImageLocation` or one of the `Load` methods, which read the file itself.
 
 ### Containers
 

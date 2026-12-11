@@ -58,6 +58,11 @@ namespace LightWinUI3
         }
 
 
+        /* The color at rest, ForeColor of a control is its Text.Default. Changing it repaints the Properties window, so ForeColor shows the new value. */
+        [RefreshProperties(RefreshProperties.Repaint)]
+        public abstract Color Default { get; set; }
+
+
         /* The color set for the state, Color.Empty when it's left to the theme. */
         public abstract Color GetColor(ColorState state);
 
@@ -103,7 +108,7 @@ namespace LightWinUI3
         [Description("At rest. Empty keeps the theme's color.")]
         [DefaultValue(typeof(Color), "")]
         [NotifyParentProperty(true)]
-        public Color Default
+        public override Color Default
         {
             get { return this.defaultColor; }
             set { this.SetColor(ref this.defaultColor, value); }
@@ -200,7 +205,7 @@ namespace LightWinUI3
         [Description("Unchecked, at rest. Empty keeps the theme's color.")]
         [DefaultValue(typeof(Color), "")]
         [NotifyParentProperty(true)]
-        public Color Default
+        public override Color Default
         {
             get { return this.defaultColor; }
             set { this.SetColor(ref this.defaultColor, value); }
@@ -353,7 +358,7 @@ namespace LightWinUI3
         [Description("At rest. Empty keeps the theme's color.")]
         [DefaultValue(typeof(Color), "")]
         [NotifyParentProperty(true)]
-        public Color Default
+        public override Color Default
         {
             get { return this.defaultColor; }
             set { this.SetColor(ref this.defaultColor, value); }
@@ -450,7 +455,7 @@ namespace LightWinUI3
         [Description("An item at rest. Empty keeps the theme's color.")]
         [DefaultValue(typeof(Color), "")]
         [NotifyParentProperty(true)]
-        public Color Default
+        public override Color Default
         {
             get { return this.defaultColor; }
             set { this.SetColor(ref this.defaultColor, value); }
@@ -556,7 +561,7 @@ namespace LightWinUI3
         [Description("While it's enabled. Empty keeps the theme's color.")]
         [DefaultValue(typeof(Color), "")]
         [NotifyParentProperty(true)]
-        public Color Default
+        public override Color Default
         {
             get { return this.defaultColor; }
             set { this.SetColor(ref this.defaultColor, value); }

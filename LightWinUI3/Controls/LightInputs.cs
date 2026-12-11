@@ -17,9 +17,8 @@ namespace LightWinUI3
         * Text input controls keep a native, borderless edit box inside, so typing, selection, IME and clipboard behave exactly like Windows.
         * The host paints the WinUI frame around it and keeps the edit box colors in sync with the state.
     */
-    [ToolboxItem(false)]
     [DefaultEvent("TextChanged")]
-    public abstract class LightInputHost : LightControl
+    public abstract partial class LightInputHost : LightControl
     {
         private readonly TextBoxBase innerBox;
         private Color lastInnerBackColor = Color.Empty;
@@ -37,6 +36,11 @@ namespace LightWinUI3
             this.innerBox.MouseLeave += InnerBox_MouseLeave;
             this.innerBox.TextChanged += InnerBox_TextChanged;
             this.innerBox.KeyDown += InnerBox_KeyDown;
+            this.innerBox.KeyPress += InnerBox_KeyPress;
+            this.HookInnerBoxEvents();
+            this.innerBox.KeyUp += InnerBox_KeyUp;
+            this.innerBox.Click += InnerBox_Click;
+            this.innerBox.DoubleClick += InnerBox_DoubleClick;
             this.innerBox.HandleCreated += InnerBox_HandleCreated;
 
             SetStyle(ControlStyles.Selectable, false);
@@ -46,9 +50,33 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy sizes the control like a WinForms TextBox, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms TextBox: 23 pixels tall with Segoe UI 9, at least the text and 7 pixels. Modern uses the WinUI 3 size: 32 pixels tall at least. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(240, 32); }
+            get { return this.IsModern ? new Size(240, 32) : new Size(100, 23); }
         }
 
 
@@ -259,7 +287,7 @@ namespace LightWinUI3
             if (this.innerBox != null)
             {
                 this.innerBox.Enabled = true;
-                this.innerBox.TabStop = this.Enabled;
+                this.innerBox.TabStop = this.IsEnabled;
             }
 
             base.OnEnabledChanged(e);
@@ -274,6 +302,11 @@ namespace LightWinUI3
                 return;
 
             this.innerBox.Font = this.Font;
+
+            /* A new font changes the smallest height of a single line box. */
+            if (this.IsMultiline == false)
+                this.SetBoundsCore(this.Left, this.Top, this.Width, this.Height, BoundsSpecified.Size);
+
             this.PerformLayout();
         }
 
@@ -292,9 +325,15 @@ namespace LightWinUI3
         protected abstract InputStateColors TextColors { get; }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.TextColors; }
+        }
+
+
         protected ColorState GetInputColorState()
         {
-            return ColorStates.ForInput(this.Enabled, this.IsInputFocused, this.CurrentState == VisualState.PointerOver);
+            return ColorStates.ForInput(this.IsEnabled, this.IsInputFocused, this.CurrentState == VisualState.PointerOver);
         }
 
 
@@ -310,7 +349,7 @@ namespace LightWinUI3
             Palette palette = this.Palette;
             Color fill;
 
-            if (this.Enabled == false)
+            if (this.IsEnabled == false)
                 fill = palette.ControlFillDisabled;
             else if (this.IsInputFocused)
                 fill = palette.ControlFillInputActive;
@@ -332,9 +371,9 @@ namespace LightWinUI3
                 this.innerBox.BackColor = background;
             }
 
-            this.innerBox.ForeColor = Rendering.Compose(this.TextColors.Resolve(this.GetInputColorState(), this.Enabled ? palette.TextPrimary : palette.TextDisabled), background);
+            this.innerBox.ForeColor = Rendering.Compose(this.TextColors.Resolve(this.GetInputColorState(), this.GetTextColor(this.IsEnabled ? palette.TextPrimary : palette.TextDisabled)), background);
 
-            if (this.Enabled == false && this.innerBox.Focused && this.Parent != null)
+            if (this.IsEnabled == false && this.innerBox.Focused && this.Parent != null)
                 this.Parent.SelectNextControl(this, true, true, true, true);
         }
 
@@ -363,14 +402,22 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy: the height of a WinForms TextBox with the same font, the text and 7 pixels. Modern: the WinUI 32 pixels. A single line box can be taller, not shorter. */
+        protected int MinimumLineHeight
+        {
+            get { return this.IsModern ? Math.Max(this.DipInt(32), this.innerBox.PreferredHeight + this.DipInt(12)) : this.innerBox.PreferredHeight + this.DipInt(7); }
+        }
+
+
         protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
         {
             /* The base constructor sets the size before the edit box exists. */
             if (this.innerBox != null && this.IsMultiline == false)
-                height = Math.Max(this.DipInt(32), this.innerBox.PreferredHeight + this.DipInt(12));
+                height = Math.Max(height, this.MinimumLineHeight);
 
             base.SetBoundsCore(x, y, width, height, specified);
         }
+
 
 
         protected override void OnPaint(PaintEventArgs e)
@@ -381,7 +428,7 @@ namespace LightWinUI3
             Palette palette = this.Palette;
             RectangleF bounds = new RectangleF(0f, 0f, this.Width, this.Height);
             float radius = this.Dip(Rendering.ControlCornerRadius);
-            bool isFocused = this.IsInputFocused && this.Enabled;
+            bool isFocused = this.IsInputFocused && this.IsEnabled;
 
             /* A border color replaces the outline and the line along the bottom. */
             Color border = this.BorderColors.GetColor(this.GetInputColorState());
@@ -391,7 +438,7 @@ namespace LightWinUI3
 
             if (isFocused)
                 Rendering.DrawBottomEdge(graphics, border.IsEmpty ? palette.AccentDefault : border, bounds, radius, this.Dip(2f));
-            else if (this.Enabled)
+            else if (this.IsEnabled)
                 Rendering.DrawBottomEdge(graphics, border.IsEmpty ? palette.ControlStrongStrokeDefault : border, bounds, radius, Math.Max(1f, this.ScaleFactor));
 
             this.PaintAdornments(graphics);
@@ -410,7 +457,7 @@ namespace LightWinUI3
 
 
     [ToolboxBitmap(typeof(TextBox))]
-    public class LightTextBox : LightInputHost
+    public partial class LightTextBox : LightInputHost
     {
         private string placeholderText = "";
         private readonly InputColors colors = new InputColors();
@@ -447,6 +494,7 @@ namespace LightWinUI3
         {
             this.colors.Changed += InputColors_Changed;
             this.InnerBox.HandleCreated += TextBox_HandleCreated;
+            this.TextBox.TextAlignChanged += TextBox_TextAlignChanged;
         }
 
 
@@ -501,10 +549,10 @@ namespace LightWinUI3
             {
                 this.TextBox.Multiline = value;
 
-                if (value && this.Height <= this.DipInt(32))
+                if (value && this.Height <= this.MinimumLineHeight)
                     this.Height = this.DipInt(96);
                 else if (value == false)
-                    this.Height = this.DipInt(32);
+                    this.Height = this.MinimumLineHeight;
 
                 this.PerformLayout();
             }
@@ -600,7 +648,7 @@ namespace LightWinUI3
 
 
     [ToolboxBitmap(typeof(RichTextBox))]
-    public class LightRichTextBox : LightInputHost
+    public partial class LightRichTextBox : LightInputHost
     {
         private readonly InputColors colors = new InputColors();
 
@@ -635,14 +683,16 @@ namespace LightWinUI3
         public LightRichTextBox() : base(new RichTextBox())
         {
             this.colors.Changed += InputColors_Changed;
+            this.RichTextBox.LinkClicked += RichTextBox_LinkClicked;
+            this.RichTextBox.SelectionChanged += RichTextBox_SelectionChanged;
+            this.HookRichTextBoxEvents();
             this.RichTextBox.Multiline = true;
-            this.Size = new Size(240, 120);
         }
 
 
         protected override Size DefaultSize
         {
-            get { return new Size(240, 120); }
+            get { return this.IsModern ? new Size(240, 120) : new Size(100, 96); }
         }
 
 
@@ -706,7 +756,7 @@ namespace LightWinUI3
 
 
     [ToolboxBitmap(typeof(MaskedTextBox))]
-    public class LightMaskedTextBox : LightInputHost
+    public partial class LightMaskedTextBox : LightInputHost
     {
         private readonly InputColors colors = new InputColors();
 
@@ -741,6 +791,9 @@ namespace LightWinUI3
         public LightMaskedTextBox() : base(new MaskedTextBox())
         {
             this.colors.Changed += InputColors_Changed;
+            this.MaskedTextBox.MaskInputRejected += MaskedTextBox_MaskInputRejected;
+            this.MaskedTextBox.TypeValidationCompleted += MaskedTextBox_TypeValidationCompleted;
+            this.HookMaskedTextBoxEvents();
         }
 
 
@@ -811,7 +864,7 @@ namespace LightWinUI3
     /* NumericUpDown in the WinUI NumberBox look, with compact up and down buttons inside the box. */
     [DefaultEvent("ValueChanged")]
     [ToolboxBitmap(typeof(NumericUpDown))]
-    public class LightNumberBox : LightInputHost
+    public partial class LightNumberBox : LightInputHost
     {
         private enum SpinPart
         {
@@ -859,6 +912,13 @@ namespace LightWinUI3
         }
 
 
+        /* 120 wide like a NumericUpDown, or the WinUI size in Modern sizing. */
+        protected override Size DefaultSize
+        {
+            get { return this.IsModern ? new Size(240, 32) : new Size(120, 23); }
+        }
+
+
         public LightNumberBox() : base(new TextBox())
         {
             this.colors.Changed += InputColors_Changed;
@@ -900,6 +960,13 @@ namespace LightWinUI3
             get { return this.value; }
             set
             {
+                /* The designer may set Value before Minimum and Maximum, it's clamped in EndInit. */
+                if (this.isInitializing)
+                {
+                    this.value = value;
+                    return;
+                }
+
                 decimal clamped = Math.Max(this.minimum, Math.Min(this.maximum, Math.Round(value, this.decimalPlaces)));
                 if (clamped == this.value)
                 {
@@ -1014,7 +1081,7 @@ namespace LightWinUI3
 
         private void UpdateText()
         {
-            this.InnerBox.Text = this.value.ToString("F" + this.decimalPlaces.ToString(CultureInfo.InvariantCulture), CultureInfo.CurrentCulture);
+            this.InnerBox.Text = this.FormatValue(this.value);
         }
 
 
@@ -1022,7 +1089,7 @@ namespace LightWinUI3
         private void CommitText()
         {
             decimal parsed;
-            if (decimal.TryParse(this.InnerBox.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out parsed))
+            if (this.TryParseValue(this.InnerBox.Text, out parsed))
                 this.Value = parsed;
             else
                 this.UpdateText();
@@ -1037,12 +1104,12 @@ namespace LightWinUI3
 
         private void NumberBox_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Up)
+            if (e.KeyCode == Keys.Up && this.InterceptArrowKeys)
             {
                 this.UpButton();
                 e.Handled = true;
             }
-            else if (e.KeyCode == Keys.Down)
+            else if (e.KeyCode == Keys.Down && this.InterceptArrowKeys)
             {
                 this.DownButton();
                 e.Handled = true;
@@ -1075,7 +1142,8 @@ namespace LightWinUI3
 
         private RectangleF GetPartBounds(SpinPart part)
         {
-            float size = this.Dip(24f);
+            /* 24 pixel buttons, smaller in a box shorter than the WinUI 32 pixels. */
+            float size = Math.Min(this.Dip(24f), this.Height - this.Dip(4f));
             float top = (this.Height - size) / 2f;
             float right = this.Width - this.Dip(4f);
 
@@ -1122,7 +1190,7 @@ namespace LightWinUI3
         protected override void OnMouseDown(MouseEventArgs e)
         {
             SpinPart part = this.HitTest(e.Location);
-            if (part == SpinPart.None || e.Button != MouseButtons.Left || this.Enabled == false)
+            if (part == SpinPart.None || e.Button != MouseButtons.Left || this.IsEnabled == false)
             {
                 base.OnMouseDown(e);
                 return;
@@ -1180,11 +1248,11 @@ namespace LightWinUI3
             bool isPressed = this.pressedPart == part && this.hotPart == part;
             bool isHot = this.hotPart == part || (this.ForcedState == VisualState.PointerOver && part == SpinPart.Up);
 
-            Color fill = this.Enabled == false ? Color.Transparent : isPressed ? palette.SubtleFillTertiary : isHot ? palette.SubtleFillSecondary : Color.Transparent;
+            Color fill = this.IsEnabled == false ? Color.Transparent : isPressed ? palette.SubtleFillTertiary : isHot ? palette.SubtleFillSecondary : Color.Transparent;
             Rendering.FillRoundedRectangle(graphics, fill, bounds, this.Dip(Rendering.ControlCornerRadius));
 
             Color background = Rendering.Compose(this.GetFillColor(), this.SurfaceColor);
-            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(this.GetInputColorState(), this.Enabled ? (isPressed ? palette.TextTertiary : palette.TextSecondary) : palette.TextDisabled), background);
+            Color glyph = Rendering.Compose(this.colors.Glyph.Resolve(this.GetInputColorState(), this.IsEnabled ? (isPressed ? palette.TextTertiary : palette.TextSecondary) : palette.TextDisabled), background);
             PointF center = new PointF(bounds.X + bounds.Width / 2f, bounds.Y + bounds.Height / 2f);
             Rendering.DrawChevron(graphics, center, this.Dip(10f), direction, glyph, this.Dip(1.2f));
         }

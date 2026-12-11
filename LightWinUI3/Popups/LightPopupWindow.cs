@@ -219,6 +219,21 @@ namespace LightWinUI3
         }
 
 
+        /* Opens centered above a point on the screen, or below it when there is no room above. */
+        public void ShowAbove(Control owner, Point screenAnchor, int gap)
+        {
+            this.Prepare(owner);
+
+            Rectangle screen = Screen.FromPoint(screenAnchor).WorkingArea;
+            int y = screenAnchor.Y - gap - this.contentSize.Height;
+            if (y < screen.Top)
+                y = screenAnchor.Y + gap;
+
+            int x = Math.Max(screen.Left, Math.Min(screenAnchor.X - this.contentSize.Width / 2, screen.Right - this.contentSize.Width));
+            this.Open(new Point(x, y));
+        }
+
+
         /* Opens below the owner, or above it when there is no room on the screen. */
         public void ShowBelow(Control owner, int gap)
         {

@@ -24,14 +24,26 @@ namespace LightWinUI3
 
 
 
-    /* Base of the controls LightWinUI3 paints from scratch. */
-    [ToolboxItem(false)]
+    /* Legacy sizes a control like its WinForms counterpart, Modern like the WinUI 3 control. */
+    public enum ControlSizing
+    {
+        Legacy,
+        Modern,
+    }
+
+
+
+
+
+
+    /* Base of the controls LightWinUI3 paints from scratch. Abstract, so it never shows in the Toolbox itself. */
     public abstract class LightControl : Control
     {
         private bool isPointerOver = false;
         private bool isPressed = false;
         private VisualState forcedState = VisualState.Auto;
         private bool forceFocusVisual = false;
+        private readonly DesignEnabledTracker designTracker;
 
 
         [Browsable(false)] // Hides it from the Properties window.
@@ -75,19 +87,171 @@ namespace LightWinUI3
 
 
 
+        /*
+            * ForeColor is Colors.Text.Default under another name, setting either one changes both.
+            * Only Colors.Text.Default is written to the designer file, a ForeColor line of a converted form becomes it on the next save.
+            * SystemColors.ControlText, the WinForms default, counts as no color, so converted forms keep following the theme.
+        */
+        [Category("Appearance")]
+        [Description("The text color, same as Colors.Text.Default. Empty follows the theme.")]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        [RefreshProperties(RefreshProperties.Repaint)]
+        public override Color ForeColor
+        {
+            get
+            {
+                StateColors text = this.TextStateColors;
+                return text == null || text.Default.IsEmpty ? base.ForeColor : text.Default;
+            }
+            set
+            {
+                StateColors text = this.TextStateColors;
+                if (text == null)
+                    base.ForeColor = value;
+                else
+                    text.Default = Rendering.IsDefaultTextColor(value) ? Color.Empty : value;
+            }
+        }
+
+
+        public override void ResetForeColor()
+        {
+            StateColors text = this.TextStateColors;
+            if (text != null)
+                text.Default = Color.Empty;
+
+            base.ResetForeColor();
+        }
+
+
+        private bool rightToLeftLayout = false;
+
+
+        /* Kept for the WinForms controls that have it, the controls mirror their layout from RightToLeft alone. */
+        [Browsable(false)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public virtual bool RightToLeftLayout
+        {
+            get { return this.rightToLeftLayout; }
+            set
+            {
+                if (this.rightToLeftLayout == value)
+                    return;
+
+                this.rightToLeftLayout = value;
+                EventHandler handler = this.RightToLeftLayoutChanged;
+                if (handler != null)
+                    handler(this, EventArgs.Empty);
+            }
+        }
+
+
+        [Browsable(false)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public event EventHandler RightToLeftLayoutChanged;
+
+
+        private ControlSizing sizing = ControlSizing.Legacy;
+
+
+        /* The sizing of the controls that have a Sizing setting, Legacy until it's changed. */
+        protected ControlSizing SizingMode
+        {
+            get { return this.sizing; }
+        }
+
+
+        protected bool IsModern
+        {
+            get { return this.sizing == ControlSizing.Modern; }
+        }
+
+
+        /*
+            * Switches between the WinForms and the WinUI sizes. DefaultSize and the smallest height follow the sizing.
+            * A width or height still at the default of the old sizing takes the default of the new one, a size set by hand stays.
+        */
+        protected void SetSizing(ControlSizing value)
+        {
+            if (this.sizing == value)
+                return;
+
+            Size oldDefault = this.DefaultSize;
+            this.sizing = value;
+            Size newDefault = this.DefaultSize;
+
+            int width = this.Width == oldDefault.Width ? newDefault.Width : this.Width;
+            int height = this.Height == oldDefault.Height ? newDefault.Height : this.Height;
+            this.SetBoundsCore(this.Left, this.Top, width, height, BoundsSpecified.Size);
+
+            this.OnSizingChanged();
+            this.RequestAutoSize();
+            this.Invalidate();
+        }
+
+
+        /*
+            * True for the controls with a Sizing setting. They start Modern when placed from the Toolbox in Visual Studio,
+            * and Legacy when created in code. The designer always writes the setting, so a form opens with the sizing it was saved with.
+        */
+        protected virtual bool HasSizing
+        {
+            get { return false; }
+        }
+
+
+        /* Lets a control update what depends on the sizing, like the default glyph of a check box. */
+        protected virtual void OnSizingChanged()
+        {
+        }
+
+
+        /* The text part of the control's Colors, null for controls without text. */
+        protected virtual StateColors TextStateColors
+        {
+            get { return null; }
+        }
+
+
         protected LightControl()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             this.BackColor = Color.Transparent;
+            this.designTracker = new DesignEnabledTracker(this, this.OnVisualStateChanged);
 
             Theme.Changed += Theme_Changed;
+        }
+
+
+        public override ISite Site
+        {
+            get { return base.Site; }
+            set
+            {
+                base.Site = value;
+                this.designTracker.Attach(value);
+
+                if (this.HasSizing && DesignTime.IsPlacedInDesigner(value))
+                    this.SetSizing(ControlSizing.Modern);
+            }
+        }
+
+
+        /* Whether the control is painted enabled, in Visual Studio it follows the Enabled value of the Properties window. */
+        protected bool IsEnabled
+        {
+            get { return DesignTime.IsEnabled(this); }
         }
 
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
                 Theme.Changed -= Theme_Changed;
+                this.designTracker.Detach();
+            }
 
             base.Dispose(disposing);
         }
@@ -173,7 +337,18 @@ namespace LightWinUI3
         protected ColorState GetColorState(bool isChecked)
         {
             VisualState state = this.CurrentState;
-            return ColorStates.ForToggle(this.Enabled, state == VisualState.Pressed, state == VisualState.PointerOver, isChecked);
+            return ColorStates.ForToggle(this.IsEnabled, state == VisualState.Pressed, state == VisualState.PointerOver, isChecked);
+        }
+
+
+        /* Colors.Text.Default, which also covers the other enabled states without their own color, otherwise the theme's color. */
+        protected Color GetTextColor(Color themeColor)
+        {
+            StateColors text = this.TextStateColors;
+            if (text == null || text.Default.IsEmpty || this.IsEnabled == false)
+                return themeColor;
+
+            return text.Default;
         }
 
 
@@ -262,7 +437,7 @@ namespace LightWinUI3
         {
             base.OnEnabledChanged(e);
 
-            if (this.Enabled == false)
+            if (this.IsEnabled == false)
             {
                 this.isPressed = false;
                 this.isPointerOver = false;
@@ -297,7 +472,23 @@ namespace LightWinUI3
         protected override void OnTextChanged(EventArgs e)
         {
             base.OnTextChanged(e);
+            this.RequestAutoSize();
             this.Invalidate();
+        }
+
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            this.RequestAutoSize();
+        }
+
+
+        /* With AutoSize on, the parent's layout resizes the control to GetPreferredSize. */
+        protected void RequestAutoSize()
+        {
+            if (this.AutoSize && this.Parent != null)
+                this.Parent.PerformLayout(this, "Bounds");
         }
     }
 }

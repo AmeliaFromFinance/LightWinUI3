@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Windows.Forms;
 
 
@@ -11,43 +13,91 @@ using System.Windows.Forms;
 
 namespace LightWinUI3
 {
-    /* TrackBar in the WinUI Slider look. */
+    /* Where the tick marks of a LightSlider are drawn, the values of the WinUI TickPlacement. */
+    public enum TickPlacement
+    {
+        None,
+        TopLeft,
+        BottomRight,
+        Outside,
+        Inline,
+    }
+
+
+
+
+
+
+    /* What a LightSlider snaps to while it's moved: StepFrequency, or the ticks of TickFrequency. */
+    public enum SliderSnapsTo
+    {
+        StepValues,
+        Ticks,
+    }
+
+
+
+
+
+
+    /*
+        * The WinUI Slider: a click moves the thumb straight to the pointer, values can have decimals.
+        * Beyond WinUI it can label its ticks, draw minor ticks between them and color the ticks the thumb has passed.
+        * LightTrackBar is the WinForms TrackBar in the same look.
+    */
     [DefaultEvent("ValueChanged")]
+    [DefaultProperty("Value")]
+    [DefaultBindingProperty("Value")]
     [ToolboxBitmap(typeof(TrackBar))]
-    public class LightSlider : LightControl
+    public partial class LightSlider : LightControl
     {
         private readonly SliderColors colors = new SliderColors();
-        private int minimum = 0;
-        private int maximum = 100;
-        private int value = 0;
+        private double minimum = 0d;
+        private double maximum = 100d;
+        private double value = 0d;
+        private double stepFrequency = 1d;
+        private double tickFrequency = 0d;
+        private double minorTickFrequency = 0d;
+        private SliderSnapsTo snapsTo = SliderSnapsTo.StepValues;
+        private TickPlacement tickPlacement = TickPlacement.BottomRight;
         private Orientation orientation = Orientation.Horizontal;
+        private bool isDirectionReversed = false;
+        private bool isThumbToolTipEnabled = false;
+        private string thumbToolTipFormat = "";
+        private string header = "";
+        private bool showTickLabels = false;
+        private string tickLabelFormat = "";
+        private bool highlightPassedTicks = false;
         private bool isDragging = false;
+        private LightToolTipPopup thumbToolTip = null;
 
 
         [Category("Behavior")]
-        [Description("The current value.")]
-        [DefaultValue(0)]
+        [Description("The position of the thumb, between Minimum and Maximum.")]
+        [DefaultValue(0d)]
         [Bindable(true)]
-        public int Value
+        public double Value
         {
             get { return this.value; }
             set
             {
-                int clamped = Math.Max(this.minimum, Math.Min(this.maximum, value));
+                double clamped = Math.Max(this.minimum, Math.Min(this.maximum, value));
                 if (clamped == this.value)
                     return;
 
                 this.value = clamped;
                 this.Invalidate();
+                this.UpdateThumbToolTip();
                 this.OnValueChanged(EventArgs.Empty);
             }
         }
 
 
         [Category("Behavior")]
-        [Description("The smallest value.")]
-        [DefaultValue(0)]
-        public int Minimum
+        [Description("The lowest value.")]
+        [DefaultValue(0d)]
+        [RefreshProperties(RefreshProperties.All)]
+        public double Minimum
         {
             get { return this.minimum; }
             set
@@ -61,9 +111,10 @@ namespace LightWinUI3
 
 
         [Category("Behavior")]
-        [Description("The largest value.")]
-        [DefaultValue(100)]
-        public int Maximum
+        [Description("The highest value.")]
+        [DefaultValue(100d)]
+        [RefreshProperties(RefreshProperties.All)]
+        public double Maximum
         {
             get { return this.maximum; }
             set
@@ -77,25 +128,69 @@ namespace LightWinUI3
 
 
         [Category("Behavior")]
-        [Description("Change made by the arrow keys.")]
-        [DefaultValue(1)]
-        public int SmallChange { get; set; } = 1;
+        [Description("How far the arrow keys and the mouse wheel move the thumb.")]
+        [DefaultValue(1d)]
+        public double SmallChange { get; set; } = 1d;
 
 
         [Category("Behavior")]
-        [Description("Change made by Page Up and Page Down.")]
-        [DefaultValue(10)]
-        public int LargeChange { get; set; } = 10;
+        [Description("How far Page Up and Page Down move the thumb.")]
+        [DefaultValue(10d)]
+        public double LargeChange { get; set; } = 10d;
+
+
+        [Category("Behavior")]
+        [Description("The steps the value snaps to while the slider is moved, 0 lets it take any value.")]
+        [DefaultValue(1d)]
+        public double StepFrequency
+        {
+            get { return this.stepFrequency; }
+            set { this.stepFrequency = Math.Max(0d, value); }
+        }
+
+
+        [Category("Behavior")]
+        [Description("Whether moving the slider snaps to StepFrequency or to the ticks of TickFrequency.")]
+        [DefaultValue(SliderSnapsTo.StepValues)]
+        public SliderSnapsTo SnapsTo
+        {
+            get { return this.snapsTo; }
+            set { this.snapsTo = value; }
+        }
 
 
         [Category("Appearance")]
-        [Description("Distance between tick marks, 0 hides them.")]
-        [DefaultValue(0)]
-        public int TickFrequency { get; set; } = 0;
+        [Description("Distance between two tick marks, 0 for no ticks.")]
+        [DefaultValue(0d)]
+        public double TickFrequency
+        {
+            get { return this.tickFrequency; }
+            set
+            {
+                this.tickFrequency = Math.Max(0d, value);
+                this.EnsureRoom();
+                this.Invalidate();
+            }
+        }
 
 
         [Category("Appearance")]
-        [Description("Whether the slider runs left to right or bottom to top.")]
+        [Description("Where the ticks are drawn: above or left, below or right, on both sides, across the track or nowhere.")]
+        [DefaultValue(TickPlacement.BottomRight)]
+        public TickPlacement TickPlacement
+        {
+            get { return this.tickPlacement; }
+            set
+            {
+                this.tickPlacement = value;
+                this.EnsureRoom();
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Horizontal or vertical, a vertical slider has Minimum at the bottom.")]
         [DefaultValue(Orientation.Horizontal)]
         public Orientation Orientation
         {
@@ -114,6 +209,114 @@ namespace LightWinUI3
         }
 
 
+        [Category("Appearance")]
+        [Description("Puts Maximum on the left, or at the bottom of a vertical slider. The arrow keys follow the direction on screen.")]
+        [DefaultValue(false)]
+        public bool IsDirectionReversed
+        {
+            get { return this.isDirectionReversed; }
+            set
+            {
+                this.isDirectionReversed = value;
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Behavior")]
+        [Description("Shows the value in a bubble above the thumb while it's dragged.")]
+        [DefaultValue(false)]
+        public bool IsThumbToolTipEnabled
+        {
+            get { return this.isThumbToolTipEnabled; }
+            set { this.isThumbToolTipEnabled = value; }
+        }
+
+
+        [Category("Behavior")]
+        [Description("A .NET number format for the value bubble, e.g. 0.0 or 0'%'. Empty shows as many decimals as StepFrequency has.")]
+        [DefaultValue("")]
+        public string ThumbToolTipFormat
+        {
+            get { return this.thumbToolTipFormat; }
+            set { this.thumbToolTipFormat = value ?? ""; }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Text above the slider, empty for none.")]
+        [DefaultValue("")]
+        [Localizable(true)]
+        public string Header
+        {
+            get { return this.header; }
+            set
+            {
+                this.header = value ?? "";
+                this.EnsureRoom();
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Distance between the short ticks drawn between the ticks of TickFrequency, 0 for none.")]
+        [DefaultValue(0d)]
+        public double MinorTickFrequency
+        {
+            get { return this.minorTickFrequency; }
+            set
+            {
+                this.minorTickFrequency = Math.Max(0d, value);
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Writes the value under every tick of TickFrequency, or above it when the ticks are on top. Without ticks Minimum and Maximum are labeled.")]
+        [DefaultValue(false)]
+        public bool ShowTickLabels
+        {
+            get { return this.showTickLabels; }
+            set
+            {
+                this.showTickLabels = value;
+                this.EnsureRoom();
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("A .NET number format for the tick labels, e.g. 0 or 0'°'. Empty writes the value as it is.")]
+        [DefaultValue("")]
+        public string TickLabelFormat
+        {
+            get { return this.tickLabelFormat; }
+            set
+            {
+                this.tickLabelFormat = value ?? "";
+                this.EnsureRoom();
+                this.Invalidate();
+            }
+        }
+
+
+        [Category("Appearance")]
+        [Description("Draws the ticks and labels the thumb has passed in the color of the filled track.")]
+        [DefaultValue(false)]
+        public bool HighlightPassedTicks
+        {
+            get { return this.highlightPassedTicks; }
+            set
+            {
+                this.highlightPassedTicks = value;
+                this.Invalidate();
+            }
+        }
+
+
         [Category("Action")]
         public event EventHandler ValueChanged;
 
@@ -127,6 +330,12 @@ namespace LightWinUI3
         }
 
 
+        protected override StateColors TextStateColors
+        {
+            get { return this.colors.Header; }
+        }
+
+
         public LightSlider()
         {
             this.colors.Changed += Colors_Changed;
@@ -134,9 +343,33 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy sizes the control like a WinForms TrackBar, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms TrackBar: 104 pixels wide. Modern uses the WinUI 3 size: 200 pixels wide. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(200, 32); }
+            get { return this.IsModern ? new Size(200, 32) : new Size(104, 32); }
         }
 
 
@@ -148,38 +381,97 @@ namespace LightWinUI3
         }
 
 
-
-
-
-
         private bool IsVertical
         {
             get { return this.orientation == Orientation.Vertical; }
         }
 
 
-        private float TrackStart
+        private float ThumbRadius
         {
             get { return this.Dip(10f); }
         }
 
 
+        private Font LabelFont
+        {
+            get { return Typography.GetFont(TextStyle.Caption); }
+        }
+
+
+        private int HeaderHeight
+        {
+            get { return this.header.Length == 0 ? 0 : Rendering.MeasureText(this.header, this.Font).Height + this.DipInt(4); }
+        }
+
+
+        /* Labels go on the side of the ticks, below or right unless the ticks are only on top. */
+        private bool AreLabelsBefore
+        {
+            get { return this.tickPlacement == TickPlacement.TopLeft; }
+        }
+
+
+        /* Room the labels need across the track: their height beside a horizontal slider, their width beside a vertical one. */
+        private int LabelRoom
+        {
+            get
+            {
+                if (this.showTickLabels == false)
+                    return 0;
+
+                if (this.IsVertical == false)
+                    return this.LabelFont.Height + this.DipInt(2);
+
+                int width = 0;
+                foreach (double tick in this.GetTicks(this.tickFrequency, true))
+                    width = Math.Max(width, Rendering.MeasureText(this.FormatTickLabel(tick), this.LabelFont).Width);
+
+                return width + this.DipInt(4);
+            }
+        }
+
+
+        /* The middle of the track across it: the 32 pixel band of the track with the labels beside it, centered in the control below the header. */
+        private float Across
+        {
+            get
+            {
+                int band = this.DipInt(32);
+                int labels = this.LabelRoom;
+                int header = this.IsVertical ? 0 : this.HeaderHeight;
+                int total = header + band + labels;
+                float offset = Math.Max(0f, ((this.IsVertical ? this.Width : this.Height) - total) / 2f);
+                return offset + header + (this.AreLabelsBefore ? labels : 0) + band / 2f;
+            }
+        }
+
+
+        private float TrackStart
+        {
+            get { return this.ThumbRadius; }
+        }
+
+
+        /* A vertical slider leaves the header room at the top. */
         private float TrackLength
         {
-            get { return Math.Max(1f, (this.IsVertical ? this.Height : this.Width) - this.Dip(20f)); }
+            get
+            {
+                float length = this.IsVertical ? this.Height - this.HeaderHeight : this.Width;
+                return Math.Max(1f, length - this.ThumbRadius * 2f);
+            }
         }
 
 
-        private float Fraction
+        /* Position along the track, from the left or from the bottom, mirrored by IsDirectionReversed. */
+        private float PositionOf(double position)
         {
-            get { return this.maximum == this.minimum ? 0f : (float)(this.value - this.minimum) / (this.maximum - this.minimum); }
-        }
+            double fraction = this.maximum == this.minimum ? 0d : (position - this.minimum) / (this.maximum - this.minimum);
+            if (this.isDirectionReversed)
+                fraction = 1d - fraction;
 
-
-        /* Position along the track, measured from the left or from the bottom. */
-        private float PositionOf(float fraction)
-        {
-            return this.TrackStart + this.TrackLength * fraction;
+            return this.TrackStart + this.TrackLength * (float)fraction;
         }
 
 
@@ -189,11 +481,118 @@ namespace LightWinUI3
         }
 
 
-        private void SetValueFromPoint(Point point)
+        private double ValueAt(Point point)
         {
             float position = this.IsVertical ? this.Height - point.Y : point.X;
-            float fraction = Math.Max(0f, Math.Min(1f, (position - this.TrackStart) / this.TrackLength));
-            this.Value = this.minimum + (int)Math.Round(fraction * (this.maximum - this.minimum));
+            double fraction = Math.Max(0f, Math.Min(1f, (position - this.TrackStart) / this.TrackLength));
+            if (this.isDirectionReversed)
+                fraction = 1d - fraction;
+
+            return this.minimum + fraction * (this.maximum - this.minimum);
+        }
+
+
+        /* Rounds to the nearest step, or tick with SnapsTo Ticks, counted from Minimum. */
+        private double Snap(double position)
+        {
+            double step = this.snapsTo == SliderSnapsTo.Ticks && this.tickFrequency > 0d ? this.tickFrequency : this.stepFrequency;
+            if (step <= 0d)
+                return position;
+
+            double snapped = this.minimum + Math.Round((position - this.minimum) / step) * step;
+            return Math.Round(Math.Max(this.minimum, Math.Min(this.maximum, snapped)), 10);
+        }
+
+
+        /* The values of the ticks every frequency steps from Minimum, with Maximum always included when it's asked for. */
+        private List<double> GetTicks(double frequency, bool isMaximumIncluded)
+        {
+            List<double> ticks = new List<double>();
+            double range = this.maximum - this.minimum;
+            if (range <= 0d)
+                return ticks;
+
+            if (frequency <= 0d)
+            {
+                ticks.Add(this.minimum);
+                ticks.Add(this.maximum);
+                return ticks;
+            }
+
+            int count = (int)Math.Min(10000d, Math.Floor(range / frequency + 1e-9));
+            for (int i = 0; i <= count; i++)
+                ticks.Add(Math.Round(this.minimum + i * frequency, 10));
+
+            if (isMaximumIncluded && Math.Abs(ticks[ticks.Count - 1] - this.maximum) > 1e-9)
+                ticks.Add(this.maximum);
+
+            return ticks;
+        }
+
+
+        private string FormatTickLabel(double tick)
+        {
+            return this.tickLabelFormat.Length == 0 ? tick.ToString(CultureInfo.CurrentCulture) : tick.ToString(this.tickLabelFormat, CultureInfo.CurrentCulture);
+        }
+
+
+        /* The value as the bubble shows it, by default with as many decimals as StepFrequency. */
+        private string FormatThumbValue()
+        {
+            if (this.thumbToolTipFormat.Length > 0)
+                return this.value.ToString(this.thumbToolTipFormat, CultureInfo.CurrentCulture);
+
+            string step = this.stepFrequency.ToString(CultureInfo.InvariantCulture);
+            int dot = step.IndexOf('.');
+            int decimals = dot < 0 || step.Contains("E") ? 0 : step.Length - dot - 1;
+            return this.value.ToString("F" + decimals.ToString(CultureInfo.InvariantCulture), CultureInfo.CurrentCulture);
+        }
+
+
+        /* While there's a header or tick labels, the slider grows to show them, in the designer as well. Without them it can be sized freely. */
+        private void EnsureRoom()
+        {
+            this.RequestAutoSize();
+            this.SetBoundsCore(this.Left, this.Top, this.Width, this.Height, BoundsSpecified.Size);
+        }
+
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            this.EnsureRoom();
+        }
+
+
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            this.EnsureRoom();
+        }
+
+
+        protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
+        {
+            if (this.header.Length > 0 || this.showTickLabels)
+            {
+                Size needed = this.GetPreferredSize(Size.Empty);
+                if (this.IsVertical)
+                    width = Math.Max(width, needed.Width);
+                else
+                    height = Math.Max(height, needed.Height);
+            }
+
+            base.SetBoundsCore(x, y, width, height, specified);
+        }
+
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            int across = this.DipInt(32) + this.LabelRoom;
+            if (this.IsVertical)
+                return new Size(across, Math.Max(this.Height, this.HeaderHeight + this.DipInt(64)));
+
+            return new Size(Math.Max(this.Width, this.DipInt(64)), across + this.HeaderHeight);
         }
 
 
@@ -205,7 +604,8 @@ namespace LightWinUI3
                 return;
 
             this.isDragging = true;
-            this.SetValueFromPoint(e.Location);
+            this.SetValueByUser(this.Snap(this.ValueAt(e.Location)));
+            this.UpdateThumbToolTip();
         }
 
 
@@ -214,7 +614,7 @@ namespace LightWinUI3
             base.OnMouseMove(e);
 
             if (this.isDragging)
-                this.SetValueFromPoint(e.Location);
+                this.SetValueByUser(this.Snap(this.ValueAt(e.Location)));
         }
 
 
@@ -222,6 +622,19 @@ namespace LightWinUI3
         {
             base.OnMouseUp(e);
             this.isDragging = false;
+            this.HideThumbToolTip();
+        }
+
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+
+            if (this.Capture == false && this.isDragging)
+            {
+                this.isDragging = false;
+                this.HideThumbToolTip();
+            }
         }
 
 
@@ -229,8 +642,17 @@ namespace LightWinUI3
         {
             base.OnMouseWheel(e);
 
-            if (this.Focused)
-                this.Value += e.Delta > 0 ? this.SmallChange : -this.SmallChange;
+            /* Like the WinForms TrackBar, the wheel moves the slider whenever it reaches the control, focused or not. */
+            HandledMouseEventArgs handled = e as HandledMouseEventArgs;
+            if (handled != null)
+            {
+                if (handled.Handled)
+                    return;
+
+                handled.Handled = true;
+            }
+
+            this.SetValueByUser(this.Snap(this.value + (e.Delta > 0 ? this.SmallChange : -this.SmallChange)));
         }
 
 
@@ -249,38 +671,58 @@ namespace LightWinUI3
         }
 
 
+        /* The arrow keys move the thumb the way they point, so IsDirectionReversed turns their effect around. */
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
 
+            double direction = this.isDirectionReversed ? -1d : 1d;
             switch (e.KeyCode)
             {
                 case Keys.Right:
                 case Keys.Up:
-                    this.Value += this.SmallChange;
+                    this.SetValueByUser(this.Snap(this.value + this.SmallChange * direction));
                     break;
                 case Keys.Left:
                 case Keys.Down:
-                    this.Value -= this.SmallChange;
+                    this.SetValueByUser(this.Snap(this.value - this.SmallChange * direction));
                     break;
                 case Keys.PageUp:
-                    this.Value += this.LargeChange;
+                    this.SetValueByUser(this.Snap(this.value + this.LargeChange));
                     break;
                 case Keys.PageDown:
-                    this.Value -= this.LargeChange;
+                    this.SetValueByUser(this.Snap(this.value - this.LargeChange));
                     break;
                 case Keys.Home:
-                    this.Value = this.minimum;
+                    this.SetValueByUser(this.minimum);
                     break;
                 case Keys.End:
-                    this.Value = this.maximum;
+                    this.SetValueByUser(this.maximum);
                     break;
             }
         }
 
 
+        private void UpdateThumbToolTip()
+        {
+            if (this.isThumbToolTipEnabled == false || this.isDragging == false || this.IsHandleCreated == false)
+                return;
+
+            if (this.thumbToolTip == null)
+                this.thumbToolTip = new LightToolTipPopup();
+
+            PointF center = this.ToPoint(this.PositionOf(this.value), this.Across);
+            Point anchor = this.PointToScreen(new Point((int)Math.Round(center.X), (int)Math.Round(center.Y - this.ThumbRadius)));
+            this.thumbToolTip.TipText = this.FormatThumbValue();
+            this.thumbToolTip.ShowAbove(this, anchor, this.DipInt(4));
+        }
 
 
+        private void HideThumbToolTip()
+        {
+            if (this.thumbToolTip != null)
+                this.thumbToolTip.Dismiss();
+        }
 
 
         protected override void OnPaint(PaintEventArgs e)
@@ -290,36 +732,31 @@ namespace LightWinUI3
 
             Palette palette = this.Palette;
             VisualState state = this.CurrentState;
-            bool isEnabled = this.Enabled;
-            float across = (this.IsVertical ? this.Width : this.Height) / 2f;
+            bool isEnabled = this.IsEnabled;
+            float across = this.Across;
             float thickness = this.Dip(4f);
-            float thumb = this.PositionOf(this.Fraction);
-
+            float thumb = this.PositionOf(this.value);
+            float start = this.PositionOf(this.minimum);
             ColorState surfaceState = ColorStates.ForSurface(isEnabled);
             ColorState thumbState = ColorStates.ForButton(isEnabled, state == VisualState.Pressed || this.isDragging, state == VisualState.PointerOver);
+
+            if (this.header.Length > 0)
+            {
+                Color headerColor = this.colors.Header.Resolve(surfaceState, this.GetTextColor(isEnabled ? palette.TextPrimary : palette.TextDisabled));
+                int top = this.IsVertical ? 0 : (int)Math.Round(across - this.DipInt(32) / 2f - (this.AreLabelsBefore ? this.LabelRoom : 0) - this.HeaderHeight);
+                Rendering.DrawText(graphics, this.header, this.Font, new Rectangle(0, top, this.Width, this.HeaderHeight), headerColor, this.SurfaceColor, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            }
+
             Color trackColor = this.colors.Track.Resolve(surfaceState, isEnabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled);
             Color fillColor = this.colors.Value.Resolve(surfaceState, isEnabled ? palette.AccentDefault : palette.AccentDisabled);
-
             this.FillTrack(graphics, trackColor, this.TrackStart, this.TrackStart + this.TrackLength, across, thickness);
-            this.FillTrack(graphics, fillColor, this.TrackStart, thumb, across, thickness);
+            this.FillTrack(graphics, fillColor, Math.Min(start, thumb), Math.Max(start, thumb), across, thickness);
 
-            if (this.TickFrequency > 0 && this.maximum > this.minimum)
-            {
-                using (SolidBrush brush = new SolidBrush(trackColor))
-                {
-                    for (int tick = this.minimum; tick <= this.maximum; tick += this.TickFrequency)
-                    {
-                        float position = this.PositionOf((float)(tick - this.minimum) / (this.maximum - this.minimum));
-                        PointF point = this.ToPoint(position, across + this.Dip(8f));
-                        RectangleF mark = this.IsVertical ? new RectangleF(point.X, point.Y - this.Dip(0.5f), this.Dip(4f), this.Dip(1f)) : new RectangleF(point.X - this.Dip(0.5f), point.Y, this.Dip(1f), this.Dip(4f));
-                        graphics.FillRectangle(brush, mark);
-                    }
-                }
-            }
+            this.PaintTicks(graphics, across, surfaceState, trackColor, fillColor);
 
             /* The thumb: a raised disc with an accent dot that grows on hover and shrinks while pressed. */
             PointF center = this.ToPoint(thumb, across);
-            float outer = this.Dip(10f);
+            float outer = this.ThumbRadius;
             Color thumbColor = this.colors.Thumb.Resolve(thumbState, palette.ControlSolidFill);
             Rendering.FillCircle(graphics, thumbColor, center, outer);
             Rendering.DrawElevationBorder(graphics, new RectangleF(center.X - outer, center.Y - outer, outer * 2f, outer * 2f), outer, palette.ControlStrokeDefault, palette.ControlStrokeSecondary, this.ScaleFactor);
@@ -334,18 +771,130 @@ namespace LightWinUI3
         }
 
 
+        /* Major ticks every TickFrequency, minor ones every MinorTickFrequency between them, and the labels beside the major ticks. */
+        private void PaintTicks(Graphics graphics, float across, ColorState surfaceState, Color trackColor, Color fillColor)
+        {
+            Palette palette = this.Palette;
+            Color tickColor = this.colors.Tick.Resolve(surfaceState, trackColor);
+            Color labelColor = this.colors.TickLabel.Resolve(surfaceState, this.IsEnabled ? palette.TextSecondary : palette.TextDisabled);
+            bool hasTicks = this.tickPlacement != TickPlacement.None && this.tickFrequency > 0d && this.maximum > this.minimum;
+
+            if (hasTicks)
+            {
+                List<double> majors = this.GetTicks(this.tickFrequency, false);
+
+                if (this.minorTickFrequency > 0d)
+                {
+                    foreach (double tick in this.GetTicks(this.minorTickFrequency, false))
+                    {
+                        bool isMajor = majors.Exists(major => Math.Abs(major - tick) < 1e-9);
+                        if (isMajor == false)
+                            this.PaintTick(graphics, tick, across, false, this.TickColorOf(tick, tickColor, fillColor));
+                    }
+                }
+
+                foreach (double tick in majors)
+                    this.PaintTick(graphics, tick, across, true, this.TickColorOf(tick, tickColor, fillColor));
+            }
+
+            if (this.showTickLabels == false || this.maximum <= this.minimum)
+                return;
+
+            Font font = this.LabelFont;
+            float labelStart = this.AreLabelsBefore ? across - this.Dip(16f) - this.Dip(2f) : across + this.Dip(16f) + this.Dip(2f);
+
+            foreach (double tick in this.GetTicks(hasTicks ? this.tickFrequency : 0d, false))
+            {
+                string text = this.FormatTickLabel(tick);
+                Size size = Rendering.MeasureText(text, font);
+                float position = this.PositionOf(tick);
+                Color color = this.TickColorOf(tick, labelColor, fillColor);
+                Rectangle bounds;
+
+                if (this.IsVertical)
+                {
+                    float y = this.Height - position - size.Height / 2f;
+                    float x = this.AreLabelsBefore ? labelStart - size.Width : labelStart;
+                    bounds = new Rectangle((int)Math.Round(x), (int)Math.Round(y), size.Width, size.Height);
+                }
+                else
+                {
+                    float x = Math.Max(0f, Math.Min(this.Width - size.Width, position - size.Width / 2f));
+                    float y = this.AreLabelsBefore ? labelStart - size.Height : labelStart;
+                    bounds = new Rectangle((int)Math.Round(x), (int)Math.Round(y), size.Width, size.Height);
+                }
+
+                Rendering.DrawText(graphics, text, font, bounds, color, this.SurfaceColor, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            }
+        }
+
+
+        /* With HighlightPassedTicks, the ticks from Minimum up to the value take the color of the filled track. */
+        private Color TickColorOf(double tick, Color normal, Color passed)
+        {
+            return this.highlightPassedTicks && tick <= this.value + 1e-9 ? passed : normal;
+        }
+
+
+        /* Outside ticks start 8 pixels from the middle of the track, minor ones are half as long. Inline ticks cross the track. */
+        private void PaintTick(Graphics graphics, double tick, float across, bool isMajor, Color color)
+        {
+            float position = this.PositionOf(tick);
+            float length = this.Dip(isMajor ? 4f : 2f);
+            float width = Math.Max(1f, this.ScaleFactor);
+
+            using (SolidBrush brush = new SolidBrush(color))
+            {
+                if (this.tickPlacement == TickPlacement.Inline)
+                {
+                    float half = this.Dip(isMajor ? 5f : 3f);
+                    graphics.FillRectangle(brush, this.TickRect(position, across - half, width, half * 2f));
+                    return;
+                }
+
+                if (this.tickPlacement == TickPlacement.TopLeft || this.tickPlacement == TickPlacement.Outside)
+                    graphics.FillRectangle(brush, this.TickRect(position, across - this.Dip(8f) - length, width, length));
+
+                if (this.tickPlacement == TickPlacement.BottomRight || this.tickPlacement == TickPlacement.Outside)
+                    graphics.FillRectangle(brush, this.TickRect(position, across + this.Dip(8f), width, length));
+            }
+        }
+
+
+        private RectangleF TickRect(float position, float start, float width, float length)
+        {
+            PointF point = this.ToPoint(position, start);
+            return this.IsVertical
+                ? new RectangleF(start, point.Y - width / 2f, length, width)
+                : new RectangleF(point.X - width / 2f, start, width, length);
+        }
+
+
         private void FillTrack(Graphics graphics, Color color, float from, float to, float across, float thickness)
         {
             if (to <= from)
                 return;
 
             RectangleF rect = this.IsVertical
-                                            ? new RectangleF(across - thickness / 2f, this.Height - to, thickness, to - from)
-                                            : new RectangleF(from, across - thickness / 2f, to - from, thickness);
+                ? new RectangleF(across - thickness / 2f, this.Height - to, thickness, to - from)
+                : new RectangleF(from, across - thickness / 2f, to - from, thickness);
 
             Rendering.FillRoundedRectangle(graphics, color, rect, thickness / 2f);
         }
+
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && this.thumbToolTip != null)
+            {
+                this.thumbToolTip.Dispose();
+                this.thumbToolTip = null;
+            }
+
+            base.Dispose(disposing);
+        }
     }
+
 
 
 
@@ -365,7 +914,7 @@ namespace LightWinUI3
 
 
     [ToolboxBitmap(typeof(ProgressBar))]
-    public class LightProgressBar : LightControl
+    public partial class LightProgressBar : LightControl
     {
         private readonly ProgressBarColors colors = new ProgressBarColors();
         private int minimum = 0;
@@ -475,9 +1024,33 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy sizes the control like a WinForms ProgressBar, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms ProgressBar: 100 by 23 pixels. Modern uses the WinUI 3 size: the thin WinUI bar, 200 by 4 pixels. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(200, 4); }
+            get { return this.IsModern ? new Size(200, 4) : new Size(100, 23); }
         }
 
 
@@ -528,8 +1101,8 @@ namespace LightWinUI3
             float thickness = Math.Min(this.Height, this.Dip(3f));
             float width = this.Width;
 
-            ColorState colorState = ColorStates.ForSurface(this.Enabled);
-            Color indicator = this.Enabled == false ? palette.AccentDisabled : this.state == ProgressState.Paused ? palette.Caution : this.state == ProgressState.Error ? palette.Critical : palette.AccentDefault;
+            ColorState colorState = ColorStates.ForSurface(this.IsEnabled);
+            Color indicator = this.IsEnabled == false ? palette.AccentDisabled : this.state == ProgressState.Paused ? palette.Caution : this.state == ProgressState.Error ? palette.Critical : palette.AccentDefault;
             StateColors indicatorColors = this.state == ProgressState.Paused ? this.colors.PausedIndicator : this.state == ProgressState.Error ? this.colors.ErrorIndicator : this.colors.Indicator;
             indicator = indicatorColors.Resolve(colorState, indicator);
 
@@ -709,8 +1282,8 @@ namespace LightWinUI3
             float size = Math.Min(this.Width, this.Height);
             float thickness = Math.Max(2f, size / 8f);
             RectangleF ring = new RectangleF((this.Width - size) / 2f + thickness / 2f, (this.Height - size) / 2f + thickness / 2f, size - thickness, size - thickness);
-            ColorState colorState = ColorStates.ForSurface(this.Enabled);
-            Color color = this.colors.Indicator.Resolve(colorState, this.Enabled ? palette.AccentDefault : palette.AccentDisabled);
+            ColorState colorState = ColorStates.ForSurface(this.IsEnabled);
+            Color color = this.colors.Indicator.Resolve(colorState, this.IsEnabled ? palette.AccentDefault : palette.AccentDisabled);
 
             using (Pen pen = new Pen(color, thickness))
             {
@@ -747,7 +1320,7 @@ namespace LightWinUI3
     /* A scroll bar that stays thin until the pointer comes near, as in WinUI. */
     [DefaultEvent("Scroll")]
     [ToolboxBitmap(typeof(VScrollBar))]
-    public class LightScrollBar : LightControl
+    public partial class LightScrollBar : LightControl
     {
         private readonly ScrollBarColors colors = new ScrollBarColors();
         private enum ScrollPart
@@ -886,9 +1459,33 @@ namespace LightWinUI3
         }
 
 
+        /* Legacy sizes the control like a WinForms scroll bar, Modern like WinUI 3. */
+        [Category("Layout")]
+        [Description("Legacy sizes the control like a WinForms scroll bar: 17 by 80 pixels. Modern uses the WinUI 3 size: 16 by 160 pixels. A control placed from the Toolbox starts Modern, one created in code starts Legacy.")]
+        [RefreshProperties(RefreshProperties.All)]
+        public ControlSizing Sizing
+        {
+            get { return this.SizingMode; }
+            set { this.SetSizing(value); }
+        }
+
+
+        /* Always written, so a control placed as Modern and one kept Legacy both open the way they were saved. */
+        private bool ShouldSerializeSizing()
+        {
+            return true;
+        }
+
+
+        protected override bool HasSizing
+        {
+            get { return true; }
+        }
+
+
         protected override Size DefaultSize
         {
-            get { return new Size(16, 160); }
+            get { return this.IsModern ? new Size(16, 160) : new Size(17, 80); }
         }
 
 
@@ -1118,7 +1715,7 @@ namespace LightWinUI3
 
             Palette palette = this.Palette;
             float expanded = this.ForcedState == VisualState.Rest ? 0f : this.ForcedState != VisualState.Auto ? 1f : this.expansion.Value;
-            ColorState colorState = ColorStates.ForSurface(this.Enabled);
+            ColorState colorState = ColorStates.ForSurface(this.IsEnabled);
             float across = this.IsVertical ? this.Width : this.Height;
             float thickness = this.Dip(2f + 4f * expanded);
             float start;
@@ -1149,7 +1746,7 @@ namespace LightWinUI3
 
             /* The thin thumb rests near the outer edge, the expanded one sits in the middle. */
             float offset = (across - thickness) / 2f + (across / 2f - this.Dip(4f)) * (1f - expanded) * 0.5f;
-            Color thumbColor = this.colors.Thumb.Resolve(colorState, this.Enabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled);
+            Color thumbColor = this.colors.Thumb.Resolve(colorState, this.IsEnabled ? palette.ControlStrongFillDefault : palette.ControlStrongFillDisabled);
             RectangleF thumb = this.IsVertical
                                             ? new RectangleF(offset, start, thickness, length)
                                             : new RectangleF(start, offset, length, thickness);
