@@ -204,7 +204,7 @@ namespace LightWinUI3
         public LightDialog(string title, string message, MessageBoxButtons buttons)
         {
             this.hasTitle = string.IsNullOrEmpty(title) == false;
-            this.Text = title;
+            this.Text = string.Empty;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
