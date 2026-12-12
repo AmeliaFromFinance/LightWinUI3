@@ -198,10 +198,12 @@ namespace LightWinUI3
         private readonly LightLabel messageLabel = new LightLabel();
         private readonly LightPanel buttonStrip = new LightPanel();
         private readonly LightPanel contentArea = new LightPanel();
+        private readonly bool hasTitle;
 
 
         public LightDialog(string title, string message, MessageBoxButtons buttons)
         {
+            this.hasTitle = string.IsNullOrEmpty(title) == false;
             this.Text = title;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
@@ -216,11 +218,12 @@ namespace LightWinUI3
             this.contentArea.Dock = DockStyle.Fill;
             this.contentArea.Padding = new Padding(24, 24, 24, 16);
 
+            this.titleLabel.AutoSize = false;
             this.titleLabel.TextStyle = TextStyle.Subtitle;
             this.titleLabel.Text = title;
             this.titleLabel.Dock = DockStyle.Top;
             this.titleLabel.Padding = new Padding(0, 0, 0, 12);
-            this.titleLabel.Visible = string.IsNullOrEmpty(title) == false;
+            this.titleLabel.Visible = this.hasTitle;
 
             this.messageLabel.AutoSize = false;
             this.messageLabel.Text = message;
@@ -246,9 +249,50 @@ namespace LightWinUI3
         private Size MeasureClientSize(string message)
         {
             int width = 448;
-            Size text = TextRenderer.MeasureText(message ?? "", this.Font, new Size(width - 48, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
-            int title = this.titleLabel.Visible ? this.titleLabel.PreferredHeight : 0;
-            return new Size(width, Math.Max(160, 24 + title + text.Height + 16 + this.buttonStrip.Height + 8));
+            int textWidth = width - this.contentArea.Padding.Horizontal;
+            Size text = TextRenderer.MeasureText(message ?? "", this.Font, new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+
+            int title = 0;
+            if (this.hasTitle)
+            {
+                title = this.titleLabel.GetPreferredSize(new Size(textWidth, 0)).Height;
+                this.titleLabel.Height = title;
+            }
+
+            return new Size(width, Math.Max(160, this.contentArea.Padding.Vertical + title + text.Height + this.buttonStrip.Height + 8));
+        }
+
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            this.FitToContent();
+        }
+
+
+        /* The title's height and the window's height for the text as it will be drawn: wrapped at the real width, in the real fonts, at the window's DPI. */
+        private void FitToContent()
+        {
+            int textWidth = Math.Max(1, this.contentArea.ClientSize.Width - this.contentArea.Padding.Horizontal);
+
+            int title = 0;
+            if (this.hasTitle)
+            {
+                title = this.titleLabel.GetPreferredSize(new Size(textWidth, 0)).Height;
+                this.titleLabel.Height = title;
+            }
+
+            Size text = TextRenderer.MeasureText(string.IsNullOrEmpty(this.messageLabel.Text) ? " " : this.messageLabel.Text, this.messageLabel.Font, new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            int minimum = (int)Math.Round(160 * this.DeviceDpi / 96f);
+            int spare = (int)Math.Round(8 * this.DeviceDpi / 96f);
+            int height = Math.Max(minimum, this.contentArea.Padding.Vertical + title + text.Height + this.buttonStrip.Height + spare);
+
+            if (height != this.ClientSize.Height)
+            {
+                this.ClientSize = new Size(this.ClientSize.Width, height);
+                if (this.Owner != null)
+                    this.CenterToParent();
+            }
         }
 
 
