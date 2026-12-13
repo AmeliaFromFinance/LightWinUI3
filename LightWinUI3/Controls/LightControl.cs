@@ -221,6 +221,7 @@ namespace LightWinUI3
             this.designTracker = new DesignEnabledTracker(this, this.OnVisualStateChanged);
 
             Theme.Changed += Theme_Changed;
+            Typography.Changed += Typography_Changed;
         }
 
 
@@ -250,6 +251,7 @@ namespace LightWinUI3
             if (disposing)
             {
                 Theme.Changed -= Theme_Changed;
+                Typography.Changed -= Typography_Changed;
                 this.designTracker.Detach();
             }
 
@@ -261,6 +263,17 @@ namespace LightWinUI3
         {
             if (this.IsDisposed == false)
                 this.OnThemeChanged();
+        }
+
+
+        /* Text styles drawn from Typography change size and family with it. */
+        private void Typography_Changed(object sender, EventArgs e)
+        {
+            if (this.IsDisposed)
+                return;
+
+            this.RequestAutoSize();
+            this.Invalidate();
         }
 
 

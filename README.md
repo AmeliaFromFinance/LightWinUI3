@@ -58,6 +58,8 @@ Sliders, track bars, progress bars, progress rings and scroll bars. `LightSlider
 
 [Light](docs/ranges-light.png) · [Dark](docs/ranges-dark.png) · [Black](docs/ranges-black.png)
 
+The native scroll bars of text boxes, list boxes, tree views, list views and auto scrolling panels are covered with the same WinUI scroll bar, on Windows and under Wine alike. This happens by itself for LightWinUI3 controls and for every control in a `LightForm`. `NativeScrollBars.Attach(control)` does it for any other control, and `NativeScrollBars.Enabled = false` keeps the system's bars.
+
 ### Pictures
 
 `LightPictureBox` is a PictureBox that also plays animated GIF and APNG files, with `Play`, `Pause`, `Stop`, `RepeatCount` and frame control. GDI+ reads only the first frame of an APNG, so an APNG is set through `ImageLocation` or one of the `Load` methods, which read the file itself.
@@ -106,3 +108,19 @@ button.Colors.Fill.Hovered = Color.Plum;
 <img src="docs/custom-colors-light.png" alt="Controls with their own colors">
 
 [Light](docs/custom-colors-light.png) · [Dark](docs/custom-colors-dark.png) · [Black](docs/custom-colors-black.png)
+
+### Fonts
+
+Drop a **LightFontManager** on a form. Like a Timer, it has no window. Its **Font** picks an installed font for every LightWinUI3 control in the program, menus and tool tips included. Its **ResourceFont** picks a font built into the program instead, and **ApplicationWide** set to false limits it to that one form. Body text takes the font's size, and the other type styles keep their WinUI proportions to it.
+
+A font is built in when its .ttf, .otf or .ttc file is in the project with the Build Action "Embedded resource", is added on the Resources page of the project properties, or is in a `Fonts` folder next to the program. These files are loaded for the program alone and are never installed. A family's Semibold file, such as "Inter SemiBold" for "Inter", is used for strong text and headings. Without one, the bold face is used.
+
+The manager also gives every control on the form a **ResourceFont on lightFontManager1** property. It sets a built-in font for that control alone, while the control's own Font still sets the size and style.
+
+In code, `LightFonts` loads font files and creates fonts from them, and `Typography.FontFamily` and `Typography.BodySize` set the program's font:
+
+```csharp
+LightFonts.AddFile("Inter-Regular.ttf");
+Typography.SetFont("Inter", 10.5f);
+textBox.Font = LightFonts.CreateFont("JetBrains Mono", 10f, FontStyle.Regular);
+```

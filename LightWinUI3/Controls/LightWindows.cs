@@ -18,6 +18,7 @@ namespace LightWinUI3
     public class LightForm : Form, ILightSurface
     {
         private readonly FormColors colors = new FormColors();
+        private Font appliedBody;
 
 
         [Category("Appearance")]
@@ -31,9 +32,11 @@ namespace LightWinUI3
 
         public LightForm()
         {
-            this.Font = Typography.Body;
+            this.appliedBody = Typography.Body;
+            this.Font = this.appliedBody;
             this.ApplyColors();
             Theme.Changed += Theme_Changed;
+            Typography.Changed += Typography_Changed;
             this.colors.Changed += Colors_Changed;
         }
 
@@ -48,9 +51,28 @@ namespace LightWinUI3
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
                 Theme.Changed -= Theme_Changed;
+                Typography.Changed -= Typography_Changed;
+            }
 
             base.Dispose(disposing);
+        }
+
+
+        /* A window still on the body font moves to the new one, a font chosen for it stays. */
+        private void Typography_Changed(object sender, EventArgs e)
+        {
+            if (this.IsDisposed)
+                return;
+
+            if (this.Font.Equals(this.appliedBody))
+            {
+                this.appliedBody = Typography.Body;
+                this.Font = this.appliedBody;
+            }
+
+            this.Invalidate(true);
         }
 
 
