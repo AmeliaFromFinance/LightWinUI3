@@ -395,7 +395,7 @@ namespace LightWinUI3
 
         private Font LabelFont
         {
-            get { return Typography.GetFont(TextStyle.Caption); }
+            get { return ResourceFonts.Resolve(this, Typography.GetFont(TextStyle.Caption)); }
         }
 
 

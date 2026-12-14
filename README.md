@@ -58,7 +58,7 @@ Sliders, track bars, progress bars, progress rings and scroll bars. `LightSlider
 
 [Light](docs/ranges-light.png) · [Dark](docs/ranges-dark.png) · [Black](docs/ranges-black.png)
 
-The native scroll bars of text boxes, list boxes, tree views, list views and auto scrolling panels are covered with the same WinUI scroll bar, on Windows and under Wine alike. This happens by itself for LightWinUI3 controls and for every control in a `LightForm`. `NativeScrollBars.Attach(control)` does it for any other control, and `NativeScrollBars.Enabled = false` keeps the system's bars.
+The native scroll bars of text boxes, list boxes, tree views, list views and auto scrolling panels are covered with the same WinUI scroll bar, on Windows and under Wine alike. This happens by itself for LightWinUI3 controls and for every control in a `LightForm`. `NativeScrollBars.Attach(control)` does it for any other control, and `NativeScrollBars.Enabled = false` keeps the system's bars. A LightListBox with **HorizontalScrollbar** measures its widest item by itself, so long items get a horizontal bar instead of being cut short; setting **HorizontalExtent** fixes the width.
 
 ### Pictures
 
@@ -115,7 +115,9 @@ Drop a **LightFontManager** on a form. Like a Timer, it has no window. Its **Fon
 
 A font is built in when its .ttf, .otf or .ttc file is in the project with the Build Action "Embedded resource", is added on the Resources page of the project properties, or is in a `Fonts` folder next to the program. These files are loaded for the program alone and are never installed. A family's Semibold file, such as "Inter SemiBold" for "Inter", is used for strong text and headings. Without one, the bold face is used.
 
-The manager also gives every control on the form a **ResourceFont on lightFontManager1** property. It sets a built-in font for that control alone, while the control's own Font still sets the size and style.
+Every LightWinUI3 control with text has a **ResourceFont** property of its own: a built-in font for that control alone, picked from a list of the project's font families in the Properties window. The control's Font still sets the size and style, and an empty ResourceFont leaves Font as it is. A control whose size comes from its form keeps following the form's size, and the designer doesn't write the built-in font into the form's code: ResourceFont puts it back when the form loads, in the Visual Studio designer as well. Text a control draws in one of the WinUI text styles, such as a card's header or a label's TextStyle, uses the family too. The manager gives other controls, such as the WinForms ones, a **ResourceFont on lightFontManager1** property that works the same way.
+
+LightMessageBox takes built-in fonts as well: `LightMessageBox.ResourceFont` for the message and the buttons, and `LightMessageBox.TitleResourceFont` for the title, which uses ResourceFont when it's empty.
 
 In code, `LightFonts` loads font files and creates fonts from them, and `Typography.FontFamily` and `Typography.BodySize` set the program's font:
 
@@ -123,4 +125,6 @@ In code, `LightFonts` loads font files and creates fonts from them, and `Typogra
 LightFonts.AddFile("Inter-Regular.ttf");
 Typography.SetFont("Inter", 10.5f);
 textBox.Font = LightFonts.CreateFont("JetBrains Mono", 10f, FontStyle.Regular);
+codeBox.ResourceFont = "JetBrains Mono";
+LightMessageBox.ResourceFont = "Inter";
 ```

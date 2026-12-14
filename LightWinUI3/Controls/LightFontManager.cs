@@ -16,7 +16,8 @@ namespace LightWinUI3
     /*
         * A component without a window, like Timer: drop it on a form and every LightWinUI3 control uses one font.
         * Font picks an installed font, ResourceFont a font built into the program (see LightFonts), which wins when both are set.
-        * It also gives every control on the form a "ResourceFont on lightFontManager1" property, a built in font for that control alone.
+        * It also gives controls without a ResourceFont property of their own (the WinForms ones) a "ResourceFont on lightFontManager1"
+        * property, a built in font for that control alone. LightWinUI3 controls have ResourceFont themselves.
     */
     [ToolboxItem(true)]
     [ToolboxBitmap(typeof(FontDialog))]
@@ -131,7 +132,14 @@ namespace LightWinUI3
 
         bool IExtenderProvider.CanExtend(object extendee)
         {
-            return extendee is Control && extendee != this.containerControl;
+            return extendee is Control && extendee != this.containerControl && HasOwnResourceFont((Control)extendee) == false;
+        }
+
+
+        /* LightWinUI3 controls have the property themselves: setting it here (code written for 1.3.0) sets theirs. */
+        private static bool HasOwnResourceFont(Control control)
+        {
+            return control.GetType().GetProperty("ResourceFont", typeof(string)) != null;
         }
 
 
@@ -142,6 +150,9 @@ namespace LightWinUI3
         [DisplayName("ResourceFont")]
         public string GetResourceFont(Control control)
         {
+            if (control != null && HasOwnResourceFont(control))
+                return ResourceFonts.GetFamily(control);
+
             string family;
             return control != null && this.controlFonts.TryGetValue(control, out family) ? family : string.Empty;
         }
@@ -151,6 +162,12 @@ namespace LightWinUI3
         {
             if (control == null)
                 return;
+
+            if (HasOwnResourceFont(control))
+            {
+                ResourceFonts.SetFamily(control, family);
+                return;
+            }
 
             if (string.IsNullOrEmpty(family))
             {
