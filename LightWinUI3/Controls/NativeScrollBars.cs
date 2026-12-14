@@ -263,6 +263,29 @@ namespace LightWinUI3
         }
 
 
+        /*
+            * Whether the bar is over the target with nothing between them but the target's other bar. Each bar is checked for itself: when
+            * the target was raised over both, the vertical bar goes back above it first and the horizontal one must still follow.
+        */
+        private bool IsJustAbove(ScrollOverlayBar bar)
+        {
+            IntPtr handle = USER32.GetWindow(this.target.Handle, USER32.GW_HWNDPREV);
+            for (int i = 0; i < 2 && handle != IntPtr.Zero; i++)
+            {
+                if (handle == bar.Handle)
+                    return true;
+
+                bool isOtherBar = (this.vertical != null && this.vertical != bar && handle == this.vertical.Handle) || (this.horizontal != null && this.horizontal != bar && handle == this.horizontal.Handle);
+                if (isOtherBar == false)
+                    return false;
+
+                handle = USER32.GetWindow(handle, USER32.GW_HWNDPREV);
+            }
+
+            return false;
+        }
+
+
         private void Place(ref ScrollOverlayBar bar, Orientation orientation, IntPtr parent, USER32.ScrollStruct.RECT screenRect, int state, int barId, bool isForced)
         {
             if (bar != null && bar.ParentHandle != parent)
@@ -285,7 +308,7 @@ namespace LightWinUI3
 
             /* Just above the target, so windows already over the target stay over the bar too. */
             IntPtr above = USER32.GetWindow(this.target.Handle, USER32.GW_HWNDPREV);
-            bool isOrdered = above == bar.Handle || (this.vertical != null && above == this.vertical.Handle) || (this.horizontal != null && above == this.horizontal.Handle);
+            bool isOrdered = this.IsJustAbove(bar);
             bool isVisible = USER32.IsWindowVisible(bar.Handle);
 
             if (isForced || isOrdered == false || isVisible == false || bar.LastBounds != bounds)
